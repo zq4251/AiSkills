@@ -1,8 +1,8 @@
 masterDir: C:/Users/张谦/AISkills
 language: zh
 git:
-  enabled: false
-  remote: ""
+  enabled: true
+  remote: https://github.com/zq4251/AiSkills.git
   autoPush: true
 watch:
   enabled: false
