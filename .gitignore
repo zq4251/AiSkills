@@ -5,6 +5,12 @@
 *.backup/
 *.backup[0-9]/
 
+# WorkBuddy 运行时文件（锁文件、回退备份、迁移状态）
+*.fallback.bak
+.skills_store_lock.json
+.disable_to_model_invocation_migration.json
+_bm_skillid_migration.json
+
 # 系统文件
 .DS_Store
 Thumbs.db

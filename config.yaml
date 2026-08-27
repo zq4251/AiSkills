@@ -134,3 +134,6 @@ apps:
   - name: DoubaoWork
     skillsPath: C:/Users/张谦/DoubaoWork/skills
     enabled: true
+  - name: WorkBuddy
+    skillsPath: C:/Users/张谦/.workbuddy/skills
+    enabled: true
