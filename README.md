@@ -11,6 +11,7 @@
 ```
 
 - **主仓库路径**：`C:\Users\张谦\AISkills`
+- **远程仓库**：https://github.com/zq4251/AiSkills （Private）
 - **同步工具**：skills-link v1.3.0（Windows 使用 Junction，无需管理员权限）
 - **已链接 Agent**：
   - 豆包工作台：`C:\Users\张谦\DoubaoWork\skills` → `~/AISkills`
