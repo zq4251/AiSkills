@@ -1,0 +1,136 @@
+masterDir: C:/Users/张谦/AISkills
+language: zh
+git:
+  enabled: false
+  remote: ""
+  autoPush: true
+watch:
+  enabled: false
+  debounceMs: 3000
+apps:
+  - name: AdaL
+    skillsPath: C:/Users/张谦/.adal/skills
+    enabled: false
+  - name: Amp
+    skillsPath: C:/Users/张谦/.amp/skills
+    enabled: false
+  - name: Antigravity
+    skillsPath: C:/Users/张谦/.gemini/antigravity/skills
+    enabled: false
+  - name: Augment
+    skillsPath: C:/Users/张谦/.augment/skills
+    enabled: false
+  - name: Claude Code
+    skillsPath: C:/Users/张谦/.claude/skills
+    enabled: false
+  - name: Cline
+    skillsPath: C:/Users/张谦/.cline/skills
+    enabled: false
+  - name: CodeBuddy
+    skillsPath: C:/Users/张谦/.codebuddy/skills
+    enabled: false
+  - name: Codex
+    skillsPath: C:/Users/张谦/.codex/skills
+    enabled: true
+  - name: Command Code
+    skillsPath: C:/Users/张谦/.commandcode/skills
+    enabled: false
+  - name: Continue
+    skillsPath: C:/Users/张谦/.continue/skills
+    enabled: false
+  - name: Cortex Code
+    skillsPath: C:/Users/张谦/.snowflake/cortex/skills
+    enabled: false
+  - name: Crush
+    skillsPath: C:/Users/张谦/.config/crush/skills
+    enabled: false
+  - name: Cursor
+    skillsPath: C:/Users/张谦/.cursor/skills
+    enabled: false
+  - name: Droid
+    skillsPath: C:/Users/张谦/.factory/skills
+    enabled: false
+  - name: Gemini CLI
+    skillsPath: C:/Users/张谦/.gemini/skills
+    enabled: false
+  - name: GitHub Copilot
+    skillsPath: C:/Users/张谦/.copilot/skills
+    enabled: false
+  - name: Goose
+    skillsPath: C:/Users/张谦/.config/goose/skills
+    enabled: false
+  - name: iFlow CLI
+    skillsPath: C:/Users/张谦/.iflow/skills
+    enabled: false
+  - name: Junie
+    skillsPath: C:/Users/张谦/.junie/skills
+    enabled: false
+  - name: Kilo Code
+    skillsPath: C:/Users/张谦/.kilocode/skills
+    enabled: false
+  - name: Kimi Code CLI
+    skillsPath: C:/Users/张谦/.config/kimi/skills
+    enabled: false
+  - name: Kiro CLI
+    skillsPath: C:/Users/张谦/.kiro/skills
+    enabled: false
+  - name: Kode
+    skillsPath: C:/Users/张谦/.kode/skills
+    enabled: false
+  - name: MCPJam
+    skillsPath: C:/Users/张谦/.mcpjam/skills
+    enabled: false
+  - name: Mistral Vibe
+    skillsPath: C:/Users/张谦/.vibe/skills
+    enabled: false
+  - name: Mux
+    skillsPath: C:/Users/张谦/.mux/skills
+    enabled: false
+  - name: Neovate
+    skillsPath: C:/Users/张谦/.neovate/skills
+    enabled: false
+  - name: OpenClaw
+    skillsPath: C:/Users/张谦/.openclaw/skills
+    enabled: false
+  - name: OpenCode
+    skillsPath: C:/Users/张谦/.opencode/skills
+    enabled: false
+  - name: OpenHands
+    skillsPath: C:/Users/张谦/.openhands/skills
+    enabled: false
+  - name: Pi
+    skillsPath: C:/Users/张谦/.pi/agent/skills
+    enabled: false
+  - name: Pochi
+    skillsPath: C:/Users/张谦/.pochi/skills
+    enabled: false
+  - name: Qoder
+    skillsPath: C:/Users/张谦/.qoder/skills
+    enabled: false
+  - name: Qwen Code
+    skillsPath: C:/Users/张谦/.qwen/skills
+    enabled: false
+  - name: Replit
+    skillsPath: C:/Users/张谦/.config/replit/skills
+    enabled: false
+  - name: Roo Code
+    skillsPath: C:/Users/张谦/.roo/skills
+    enabled: false
+  - name: Trae
+    skillsPath: C:/Users/张谦/.trae/skills
+    enabled: false
+  - name: Trae CN
+    skillsPath: C:/Users/张谦/.trae-cn/skills
+    enabled: false
+  - name: Windsurf
+    skillsPath: C:/Users/张谦/.codeium/windsurf/skills
+    enabled: false
+  - name: Zencoder
+    skillsPath: C:/Users/张谦/.zencoder/skills
+    enabled: false
+  - name: Universal
+    skillsPath: C:/Users/张谦/.agents/skills
+    enabled: false
+  - name: DoubaoWork
+    skillsPath: C:/Users/张谦/DoubaoWork/skills
+    enabled: true

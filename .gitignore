@@ -1,0 +1,11 @@
+# Codex 内置技能（由 Codex 自动管理，不需要同步）
+.system/
+
+# 备份目录
+*.backup/
+*.backup[0-9]/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
