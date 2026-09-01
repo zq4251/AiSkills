@@ -21,7 +21,6 @@ import argparse
 import json
 import os
 import re
-import sys
 
 # 隐患问题关键词（L3 关键字印证用；命中任一即认为图片与行内容相关）
 HAZARD_KEYWORDS = [

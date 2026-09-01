@@ -9,12 +9,10 @@
     python fill_content.py DOCX_WORK --scan _scan.json [--date 2026年8月12日] [--out 输出]
 """
 import argparse
-import copy
 import datetime
 import json
 import os
 import re
-import sys
 from docx import Document
 from docx.oxml.ns import qn
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -122,6 +120,31 @@ MEASURES = [
 FALLBACK_MEASURE = ('整改措施：现场立即整改该处隐患并查明成因；'
                     '检查同区域同类问题一并处理；安排专人巡检，落实常态化管控。')
 
+# ============================================================
+# 定点映射表（2026-08-28 张谦新增）：关键词命中优先于分类模板，
+# 用于「分类词库覆盖不到但需定制措辞」的隐患（如 三级临电箱悬空）。
+# subject=隐患描述主体（不含位置，位置由 bldg+floor 拼接）；risk=风险后果句；
+# measure=整改要求（含"整改措施："前缀，三段式）。
+# ============================================================
+SPECIFIC_MAP = [
+    {
+        'kws': ('三级箱悬空', '第三级箱悬空', '三级电箱', '电箱悬空', '三级临电箱'),
+        'subject': '三级临电箱悬空固定不牢',
+        'risk': '易坠落伤人、扯线漏电引发触电火灾风险',
+        'measure': '整改措施：立即停机规范固定电箱、规整线路，完善防护并验收合格；'
+                   '全面排查同类隐患，安排专人巡检，落实常态化管控。',
+    },
+]
+
+
+def find_specific(kw):
+    """定点映射命中检查：kw 含任一触发词 → 返回定制条目，否则 None。"""
+    kw = kw or ''
+    for spec in SPECIFIC_MAP:
+        if any(k in kw for k in spec['kws']):
+            return spec
+    return None
+
 
 def classify_kw(kw):
     """按关键词返回分类索引；未命中返回 -1。顺序优先：模板支撑>脚手架>高处>洞口>临边>配电>线路>积水>杂物。"""
@@ -147,20 +170,27 @@ def classify_kw(kw):
 def gen_content(kw, bldg, floor, status='正常', base_date=None):
     """按文件名 kw 生成隐患内容，风险句按分类等级分层。kw 即隐患描述。
     2026-08-14 修复：无楼层图片的部位列回填了楼栋号，此处避免楼栋重复拼接（如 3#3#）。
-    2026-08-14 新增：完成时限状态参数——status='停工' 输出「立即整改」；status='正常' 输出「基准日+2 前」。"""
+    2026-08-14 新增：完成时限状态参数——status='停工' 输出「立即整改」；status='正常' 输出「基准日+2 前」。
+    2026-08-28 新增：定点映射优先——命中 SPECIFIC_MAP 用定制描述主体与风险句，不落分类兜底。"""
     kw = kw or ''
-    idx = classify_kw(kw)
-    if idx == -1:
-        risk = '存在人员伤亡和次生安全风险'
-    elif idx in RISK_MAJOR_IDX:
-        risk = '存在高处坠落重大风险，易造成人员伤亡'
-    elif idx in RISK_MEDIUM_IDX:
-        risk = '存在触电和电气火灾双重风险'
-    elif idx == 9:
-        # 设备及安全装置（大类：物的不安全状态）：一般风险
-        risk = '存在设备故障引发次生安全风险'
+    spec = find_specific(kw)
+    if spec:
+        subject = spec['subject']
+        risk = spec['risk']
     else:
-        risk = '存在人员绊倒摔伤和通道受阻风险'
+        subject = kw
+        idx = classify_kw(kw)
+        if idx == -1:
+            risk = '存在人员伤亡和次生安全风险'
+        elif idx in RISK_MAJOR_IDX:
+            risk = '存在高处坠落重大风险，易造成人员伤亡'
+        elif idx in RISK_MEDIUM_IDX:
+            risk = '存在触电和电气火灾双重风险'
+        elif idx == 9:
+            # 设备及安全装置（大类：物的不安全状态）：一般风险
+            risk = '存在设备故障引发次生安全风险'
+        else:
+            risk = '存在人员绊倒摔伤和通道受阻风险'
     # 位置拼接去重：floor 已含楼栋号（无楼层回填场景）则不重复拼 bldg
     if floor and bldg and bldg in floor:
         loc = floor
@@ -176,12 +206,15 @@ def gen_content(kw, bldg, floor, status='正常', base_date=None):
             base_date = datetime.date.today()
         dl = (base_date + datetime.timedelta(days=2)).strftime('%Y.%m.%d')
         deadline_txt = f'{dl}前'
-    return f'问题：{loc}{kw}，{risk}。完成时限：{deadline_txt}'
+    return f'问题：{loc}{subject}，{risk}。完成时限：{deadline_txt}'
 
 
 def gen_measure(kw):
-    """按分类返回措施文本；未命中走兜底。"""
+    """按分类返回措施文本；定点映射优先，未命中走分类模板，再兜底。"""
     kw = kw or ''
+    spec = find_specific(kw)
+    if spec:
+        return spec['measure']
     idx = classify_kw(kw)
     if idx == -1:
         return FALLBACK_MEASURE
@@ -189,8 +222,11 @@ def gen_measure(kw):
 
 
 def check_measure_valid(kw, measure):
-    """硬验收：措施必须含至少一个分类动作词，空泛套话判不合格。"""
+    """硬验收：措施必须含至少一个分类动作词，空泛套话判不合格。
+    定点映射条目视为已验证（定制文本来自人工确认），直接通过。"""
     kw = kw or ''
+    if find_specific(kw):
+        return True, ''
     idx = classify_kw(kw)
     if idx == -1:
         # 兜底措施只要非空即过（含"查明成因"指令）

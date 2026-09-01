@@ -90,6 +90,104 @@ ls ~/.dsh/tools/dsh/node_modules/@deepseek-ai/ | grep -E "ui-reference|file-refe
 
 **验证**：补完后 `node scan-missing.mjs` 输出 `MISSING (0)`，再启动 dsh 应 HTTP 200。
 
+## 第九坑：接入第三方 OpenAI 兼容模型（商汤日新等）的正确姿势（2026-08-28 实测）
+
+**错误姿势（会直接炸）**：在 `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml` 里
+`insert` 一个 `id: llm` 的 entry 挂 `@deepseek-ai/dsh-llm-pi-ai` 并写 providers。
+启动报 `duplicate loader entry id: llm`，120s 内不 ready。
+
+**根因**：`dsh-base` bundle 出厂已声明 `id: llm`（@deepseek-ai/dsh-llm）与
+`id: llm-pi-ai`（@deepseek-ai/dsh-llm-pi-ai，dormant 挂载，零路由）。
+第三方 provider 只能走 **settings 层**：`$DSH_HOME/settings.yaml`（即
+`%USERPROFILE%\.dsh\settings.yaml`）的 `llm-pi-ai:` section，官方注释明确
+该文件 hot-reloaded、免重启，且正是 Web Models 页的写入点。
+
+**正确配置**（`%USERPROFILE%\.dsh\settings.yaml` 追加）：
+```yaml
+llm-pi-ai:
+  providers:
+    sensenova:                      # 路由键，可自命名
+      displayName: '商汤日新 SenseNova'
+      apiKeyEnv: SENSENOVA_API_KEY  # 凭证引用名，密钥写 .credentials.yaml
+      api: openai-completions
+      baseURL: 'https://token.sensenova.cn/v1'
+      compat:
+        thinkingFormat: deepseek    # OpenAI 兼容网关常拒 developer role / max_completion_tokens
+        supportsDeveloperRole: false
+        maxTokensField: max_tokens
+      models:
+        - id: sensenova-6.8-flash-lite
+          name: '日新 6.8 Flash Lite'
+          contextWindow: 32768
+          maxTokens: 4096
+```
+`%USERPROFILE%\.dsh\.credentials.yaml` 追加（密钥不落 settings.yaml）：
+```yaml
+refs:
+  SENSENOVA_API_KEY: sk-xxxxx
+```
+然后 UI 模型选择器下拉即可见「商汤日新 SenseNova」，**无需改任何插件组合**。
+
+**启动脚本附带坑**：start-dsh.ps1 用 `-WorkingDirectory $Workspace` 启动，默认
+`D:\DSHWorkSpaces\日常` 若不存在，Start-Process 抛 DirectoryNotFoundException。
+新建该目录或传 `-Workspace` 指向已存在目录。
+
+## 第十坑：agent 侧保活方式（2026-09-01 实测）
+
+**场景**：在 WorkBuddy 里让 agent「启动 dsh 并保持运行」。启动器脚本本身正确
+（输出 `[DSH] Ready: http://127.0.0.1:3080` 后服务退出），原因不在脚本。
+
+**根因**：PowerShell 工具（非交互会话）内的 `Start-Process` 派生的子进程，在
+**该工具调用结束/会话回收时被 Job Object 清理**，服务随即退出。这是 agent 工具
+会话的环境约束，**不是启动器脚本缺陷**——用户真实双击 `start-dsh.cmd`
+（cmd 父进程）场景下服务正常驻留。
+
+**正确保活方式**（已验证跨回合存活）：
+```bash
+# Bash 工具 + run_in_background: true + 禁用沙箱（dangerouslyDisableSandbox）
+unset http_proxy https_proxy all_proxy ftp_proxy no_proxy
+"/c/Users/张谦/.workbuddy/binaries/node/versions/22.22.2-2/node.exe" \
+  "C:\Users\张谦\.dsh\tools\dsh\node_modules\@deepseek-ai\dsh\lib\bin.js" \
+  web --port 3080 --no-open
+```
+进程由 WorkBuddy 后台任务系统托管，跨工具调用、跨回合存活。
+
+**误判警示**：
+1. `nohup ... &` 的 shell 内部后台方式同样会被会话清理，且**日志为空是 node 块缓冲
+   所致**（stdout 重定向到文件时按块 flush，进程不退出不落盘），勿据此误判"没启动"
+2. 前台直跑 dsh 是长驻阻塞进程，会吃 Bash 工具 timeout 被 SIGTERM，属预期
+3. 代理变量：WorkBuddy 宿主注入 http_proxy/HTTP_PROXY 双键，Start-Process 会抛
+   "已添加项。字典中的关键字"，启动前清小写 `*_proxy`；curl 验证必须 `--noproxy '*'`
+4. Node 版本升级坑：WorkBuddy 升级 Node 后（如 22.22.2 → 22.22.2-2）写死路径失效，
+   start-dsh.ps1 已改为读 `versions\current` 指针动态解析 + 目录探测兜底
+
+## 第十一坑：工具脚本常见缺陷（2026-09-01 实测，D:\DSHWorkSpaces\DSH工具）
+
+**坑 A：start-dsh.ps1 未传 `--no-open`** → dsh 自身默认开浏览器 + 脚本 Ready 后
+`Start-Process $Url` 再开 = 双击弹**两个**浏览器窗口，`-NoBrowser` 参数形同虚设。
+修复：`-ArgumentList @($DshBin, "web", "--port", "$Port", "--no-open")`，开浏览器
+统一由脚本 `$NoBrowser` 开关控制。验证法：新日志若不再出现
+`opening the default browser; pass --no-open to disable` 即修复生效。
+
+**坑 B：PowerShell 内建只读变量**：`$Home`、`$PID` 等是只读，`$Home = $env:USERPROFILE`
+报"无法覆盖变量 HOME，因为该变量为只读变量"（脚本继续跑但该赋值失效，值恰好相同
+时不易察觉）。修复：改用 `$UserHome` 等非保留名。
+
+**坑 C：升级链路（升级DSH.cmd / install-dsh.cmd）**：裸 `npm install @deepseek-ai/dsh@latest`
+三宗罪——无 `set NODE_OPTIONS=`（WorkBuddy 删除守卫拦截）、无 `--no-audit --no-fund`
+（慢）、升级后**不重建 profiles 层 junction**（新增包启动报缺包，第八坑复发）。
+修复：升级后自动调用 `dsh-repair.ps1`（DSH工具 目录）：重建 tools→profiles 的全部
+@deepseek-ai junction + 调 scan-missing.mjs 扫描 + 有缺失自动调 npm-fix-install.mjs
+补装并复查。当前部署：202 个 @deepseek-ai 包，MISSING (0)。
+
+**维护约定**：`D:\DSHWorkSpaces\DSH工具\` 与 `D:\deepseek-harness\` 是同一套脚本的
+两份拷贝，改脚本必须两份同步（diff 确认）；.ps1 必须 UTF-8 BOM（PowerShell 5.1
+中文注释 GBK 误读坑，见上表）；改完用 Parser.ParseInput 全量语法检查。
+5. **两套工具集**：`D:\deepseek-harness\start-dsh.ps1`（新版）与
+   `D:\DSHWorkSpaces\DSH工具\`（第二套独立管理工具集：6 .cmd + 6 .ps1 + 说明文档）
+   存在同样写死路径问题，升级 Node 后两处都要修；DSH工具 版 2026-09-01 已同步修复
+   （Node 动态解析 + 代理清理 + DSH_DEPLOY_ROOT + 升级DSH.cmd npm 动态定位 + 说明文档路径更正）
+
 ## 排障流程
 
 1. 判断服务是否已在运行：浏览器访问 http://127.0.0.1:3080，能打开即无需重启

@@ -25,10 +25,11 @@
   verdict = FAIL  → 存在插入失败/楼栋错配等硬伤，禁止收口
 """
 import argparse
+import datetime
+import hashlib
 import json
 import os
 import re
-import sys
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -183,7 +184,6 @@ def main():
     # ---- 3.5 内容正确性检查（跳出条件-1：序号/楼层/隐患内容/图片/图片格式/整改要求）----
     # 目标日期：从文件名解析清单日期（兼容 08.12 / 8月12日 / 2026年8月12日）
     fn_date = None
-    import datetime as _dt
     base_name = os.path.basename(docx_path)
     m_date2 = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', base_name)
     if m_date2:
@@ -191,7 +191,7 @@ def main():
     else:
         m_date3 = re.search(r'(\d{1,2})[.月](\d{1,2})', base_name)
         if m_date3:
-            now = _dt.date.today()
+            now = datetime.date.today()
             mon, day = int(m_date3.group(1)), int(m_date3.group(2))
             year = now.year
             if (mon, day) > (now.month, now.day):
@@ -327,7 +327,7 @@ def main():
         # 3d. 报表编号日期 = 清单日期（YYYYMMDD）
         fn_compact = ''
         try:
-            d_obj = _dt.datetime.strptime(fn_date.replace('年', '-').replace('月', '-').replace('日', ''), '%Y-%m-%d')
+            d_obj = datetime.datetime.strptime(fn_date.replace('年', '-').replace('月', '-').replace('日', ''), '%Y-%m-%d')
             fn_compact = d_obj.strftime('%Y%m%d')
         except Exception:
             pass
@@ -448,7 +448,6 @@ def main():
                 pending_md5s.add(m5)
         # seen 库中各图 → 验证落点（声称的 docx + block + row 的 col3 是否有图）
         for fp in dir_pics:
-            import hashlib
             h = hashlib.md5()
             try:
                 with open(fp, 'rb') as f:

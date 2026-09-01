@@ -25,6 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # 每日汇报模板（2026-08-25 用户确认：固定本地路径，改模板即改此处文件）
 TEMPLATE_PATH = r'C:\Users\张谦\.dsh\skills\07-situation-report\模板\每日汇报模板_v1.md'
+# 汇报 docx 底稿模板（2026-09-01 用户确认：以 9/1 手工排版版为准，含两张表样式/列宽/对齐）
+REPORT_TEMPLATE_DOCX = r'C:\Users\张谦\.dsh\skills\07-situation-report\模板\安全隐患汇报模板_v1.docx'
 
 # 兜底内嵌模板（模板文件缺失/损坏时使用，保证脚本不中断）
 FALLBACK_TEMPLATE = """{date}安全巡查汇报：
@@ -84,6 +86,23 @@ def set_font(run, name='宋体', size=11, bold=False):
     rFonts.set(qn('w:hAnsi'), name)
 
 
+def set_cell_text(cell, text, align='center'):
+    """写文本到单元格首段（清空其余）。
+    align: 'center' 水平居中 / 'left' 左对齐（表1 隐患内容列用左对齐）。"""
+    first = cell.paragraphs[0]
+    for r in list(first.runs):
+        r._element.getparent().remove(r._element)
+    for extra in cell.paragraphs[1:]:
+        if extra._p.findall('.//' + qn('w:drawing')):
+            continue
+        extra._p.getparent().remove(extra._p)
+    run = first.add_run(text)
+    if align == 'left':
+        first.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    else:
+        first.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
 def add_heading(doc, text, size=14):
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -125,6 +144,87 @@ def clean_building_report(br):
     return br
 
 
+def read_detail_rows(list_docx):
+    """从清单 docx 读取全部隐患明细行，按固定楼栋顺序排。
+    返回 [(楼栋, 隐患内容, 闭合), ...]；闭合=是否已有整改后照片(col5有图)。
+    每条一行，不按楼栋合并。"""
+    if not list_docx or not os.path.exists(list_docx):
+        return []
+    order = ['3#', '5#', '8-1', '8-2', '8-3', '8-4', '8-5', '6#、9#（地下室区域）',
+             '室外及其他区域']
+    def bldg_of(d, t):
+        body = list(d.element.body)
+        try:
+            idx = body.index(t._tbl)
+        except ValueError:
+            return ''
+        for j in range(idx - 1, max(-1, idx - 6), -1):
+            if body[j].tag == qn('w:p'):
+                from docx.text.paragraph import Paragraph
+                txt = Paragraph(body[j], d).text.strip()
+                if txt.startswith('楼栋：'):
+                    m = re.search(r'楼栋：([^\s　]+)', txt)
+                    return m.group(1) if m else ''
+        return ''
+    try:
+        ld = Document(list_docx)
+    except Exception:
+        return []
+    rows = []
+    for i, t in enumerate(ld.tables):
+        if i == 0:
+            continue
+        b = bldg_of(ld, t)
+        for r in t.rows[1:]:
+            if len(r.cells) < 6:
+                continue
+            content = r.cells[2].text.strip()
+            content = content.replace('问题：', '').split('。完成时限')[0].strip()
+            # 闭合：col5 是否有图
+            closed = len(r.cells[5]._tc.findall('.//' + qn('w:drawing'))) > 0
+            if content:
+                rows.append((b, content, closed))
+    rank = {b: i for i, b in enumerate(order)}
+    rows.sort(key=lambda x: rank.get(x[0], 99))
+    return rows
+
+
+def fill_text_placeholders(doc, repl):
+    """替换全文段落中的 {占位符}。"""
+    for p in doc.paragraphs:
+        for r in p.runs:
+            if r.text and any(k in r.text for k in repl):
+                for k, v in repl.items():
+                    r.text = r.text.replace(k, v)
+    # 表内文本占位（表0 楼栋列一般不含；安全起见也替换）
+    for t in doc.tables:
+        for row in t.rows:
+            for c in row.cells:
+                for r in c.paragraphs:
+                    for run in r.runs:
+                        if run.text and any(k in run.text for k in repl):
+                            for k, v in repl.items():
+                                run.text = run.text.replace(k, v)
+
+
+def strip_template_notes(doc, marker='【模板使用说明'):
+    """删除模板末尾的使用说明段落（marker 起直到文档末尾的非表格元素）。
+    仅删段落，不动表格。"""
+    body = doc.element.body
+    to_del = []
+    started = False
+    for el in list(body):
+        if el.tag == qn('w:p'):
+            from docx.text.paragraph import Paragraph
+            p = Paragraph(el, doc)
+            if marker in p.text:
+                started = True
+            if started:
+                to_del.append(el)
+    for el in to_del:
+        el.getparent().remove(el)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('docx')
@@ -133,6 +233,8 @@ def main():
     ap.add_argument('--skip-guard', action='store_true',
                     help='跳过阶段护栏（跨日去重前置检查），仅当确认清单已去重时使用')
     ap.add_argument('--template', default=None, help='每日汇报模板路径（默认 07-situation-report/模板/每日汇报模板_v1.md）')
+    ap.add_argument('--template-docx', default=None,
+                    help='汇报 docx 底稿模板路径（默认 07-situation-report/模板/安全隐患汇报模板_v1.docx）')
     args = ap.parse_args()
 
     # 阶段护栏（2026-08-15）：汇报前必须已跨日去重（双保险：统计 JSON 生成时已拦过一次）
@@ -186,14 +288,22 @@ def main():
 
     # ---- 每日汇报模板渲染（2026-08-25 用户确认：一句话 + 楼栋汇总表，其余信息不生成）----
     title_line, body_line = load_template(args.template)
-    # 风险类型句：1 类不带「等」，多类带「等」；'其他' 为诊断项不进入汇报句式
+    # 风险类型句（2026-09-01 用户确认：带条数 + 按条数降序排，最可信）。
+    # · 显式按 count 降序排序（不依赖统计 JSON 已有序；打乱也能保证排名正确）。
+    # · 每类格式「{cat}类{count}条」；所有非'其他'分类都列出并带条数。
+    # · '其他'为诊断项不入句；若存在未归类的'其他'行（count 之和不等于 total），
+    #   句尾补「等」，兜底表示还有零星未单列项。
     rts = [r for r in S.get('risk_types', []) if r['cat'] != '其他']
-    if len(rts) == 1:
-        risk_sentence = rts[0]['cat'] + '类型'
-    elif len(rts) > 1:
-        risk_sentence = '、'.join(r['cat'] for r in rts) + '等类型'
+    rts.sort(key=lambda r: r.get('count', 0), reverse=True)  # 按条数从高到低
+    listed_sum = sum(r.get('count', 0) for r in rts)
+    others_missing = (listed_sum < S.get('total', 0))
+    if rts:
+        risk_sentence = '、'.join('%s类%d条' % (r['cat'], r.get('count', 0)) for r in rts)
+        # 所有分类均已带条数列出；仅当存在未归类的'其他'行（count 覆盖不全）时补「等」
+        if others_missing:
+            risk_sentence += '等'
     else:
-        risk_sentence = '其他类型'
+        risk_sentence = '其他类'
     date_cn = '%d年%d月%d日' % (today.year, today.month, today.day)
     repl = {
         '{date}': date_cn,
@@ -212,26 +322,67 @@ def main():
     title_text = fill(title_line).rstrip('：')
     body_text = fill(body_line)
 
-    doc = Document()
-    style = doc.styles['Normal']
-    style.font.name = '宋体'
-    style.font.size = Pt(11)
-    style.element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+    # ===== 模板驱动生成（2026-09-01 用户确认：以模板 docx 为底稿）=====
+    template_docx = args.template_docx or REPORT_TEMPLATE_DOCX
+    if not os.path.exists(template_docx):
+        print('[gen_report] ⚠ 模板缺失 %s，无法生成（请确认模板已就位）' % template_docx)
+        sys.exit(1)
+    doc = Document(template_docx)
 
-    # 标题（黑体 16 居中）
-    tp = doc.add_paragraph(); tp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    set_font(tp.add_run(title_text), '黑体', 16, bold=True)
-    sp = doc.add_paragraph(); sp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    set_font(sp.add_run('统计基准日：%s' % date_cn), '宋体', 11)
+    repl = {
+        '{date}': date_cn,
+        '{total}': str(total),
+        '{done}': str(done),
+        '{pct}': '%.1f' % pct,
+        '{undone}': str(undone),
+        '{risk_sentence}': risk_sentence,
+    }
 
-    # 正文一句话（复制即用）
-    add_para(doc, body_text)
+    # 1. 删除模板末尾使用说明段落
+    strip_template_notes(doc)
 
-    # 楼栋汇总表（保留，其他信息不生成）
-    add_para(doc, '各楼栋隐患情况一览：')
-    add_table(doc, ['楼栋', '隐患总数', '已闭环', '未整改'],
-              [[b, byb[b]['total'], byb[b]['done'], byb[b]['undone']] for b in byb]
-              + [['合计', total, done, undone]])
+    # 2. 替换正文/表格中的文本占位符
+    fill_text_placeholders(doc, repl)
+
+    # 3. 表0：楼栋汇总（8 固定楼栋 + 合计）
+    t0 = doc.tables[0]
+    name2key = {
+        '3#': '3', '5#': '5', '8-1': '8-1', '8-2': '8-2', '8-3': '8-3',
+        '8-4': '8-4', '8-5': '8-5', '6#、9#（地下室区域）': '69',
+    }
+    for ri in range(1, len(t0.rows)):
+        cells = t0.rows[ri].cells
+        bname = cells[0].text.strip()
+        key = name2key.get(bname)
+        if key is None:  # 合计行
+            set_cell_text(cells[1], str(total))
+            set_cell_text(cells[2], str(done))
+            set_cell_text(cells[3], str(undone))
+            continue
+        bdata = byb.get(bname, {'total': 0, 'done': 0, 'undone': 0})
+        set_cell_text(cells[1], str(bdata['total']))
+        set_cell_text(cells[2], str(bdata['done']))
+        set_cell_text(cells[3], str(bdata['undone']))
+
+    # 4. 表1：隐患明细（按当天清单重建数据行，占位行为空则删除、多则增行）
+    detail = read_detail_rows(args.docx)
+    t1 = doc.tables[1]
+    # 模板表1 只有表头 + 1 个占位行；以占位行(row1)为格式模板
+    if len(t1.rows) >= 2:
+        tpl_row = t1.rows[1]
+        # 删除所有数据行
+        while len(t1.rows) > 1:
+            t1._tbl.remove(t1.rows[-1]._tr)
+        for (bldg, content, closed) in detail:
+            from docx import oxml
+            import copy as _copy
+            new_tr = _copy.deepcopy(tpl_row._tr)
+            t1._tbl.append(new_tr)
+            row = t1.rows[len(t1.rows) - 1]
+            set_cell_text(row.cells[0], bldg, align='center')
+            set_cell_text(row.cells[1], content, align='left')
+            set_cell_text(row.cells[2], '是' if closed else '否', align='center')
+            # 恢复对齐：楼栋居中、内容左对齐、闭合居中（模板占位行已含此格式，deepcopy 保留）
 
     out = os.path.join(os.path.dirname(os.path.abspath(args.docx)),
                        '安全隐患汇报_%s.docx' % today.strftime('%Y%m%d'))

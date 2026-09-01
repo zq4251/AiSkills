@@ -1,7 +1,7 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """生成 Z030：构造柱后设/墙体拉结筋预埋不足 质量通知单"""
-import sys
-sys.path.insert(0, r'C:\Users\张谦\DoubaoWork\skills\supervision-notice\scripts')
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_notice import build_notice, verify
 
 SRC = r'D:\项目\黄石二中\16.【十六】监理通知及回复单、工作联系单、备忘录\1、监理通知及回复单\质量\监理工程师通知单Z029.docx'

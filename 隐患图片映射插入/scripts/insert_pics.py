@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 隐患图片映射插入 · Step3 写入（写副本，不动源档）
@@ -39,6 +39,10 @@ IMG_W, IMG_H = 6.0, 5.0
 
 # 固定楼栋顺序（与封面表0 行序一致）
 BUILDING_ORDER = ['3#', '5#', '8-1', '8-2', '8-3', '8-4', '8-5', '6#', '9#', '室外及其他区域']
+
+# 排版脚本位于同级 skill（动态推导，避免路径漂移；勿硬编码机器路径）
+SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LAYOUT_ALL = os.path.join(os.path.dirname(SKILL_ROOT), '安全隐患排版修改', 'layout_all.py')
 
 
 def load_json(p):
@@ -763,7 +767,7 @@ def main():
     # 7. 排版统一（layout_all.py）：默认不排版（FDE 优化 2026-08-12：排版由 respond_change 统一执行）
     #    仅在显式 --with-layout 时立即排版；subprocess 调用并透传 --date
     if args.with_layout:
-        layout = r'C:\Users\张谦\DoubaoWork\skills\安全隐患排版修改\layout_all.py'
+        layout = LAYOUT_ALL
         if os.path.exists(layout):
             import subprocess
             date_arg = args.date or _infer_date_from_path(src)

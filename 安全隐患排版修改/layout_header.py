@@ -12,6 +12,7 @@
 import argparse
 import os
 from docx import Document
+from docx.shared import Pt
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -24,7 +25,7 @@ SIZE = 15           # 小三
 
 def set_run_font(run):
     run.font.name = FONT
-    run.font.size = __import__('docx').shared.Pt(SIZE)
+    run.font.size = Pt(SIZE)
     rPr = run._r.get_or_add_rPr()
     rFonts = rPr.find(qn('w:rFonts'))
     if rFonts is None:

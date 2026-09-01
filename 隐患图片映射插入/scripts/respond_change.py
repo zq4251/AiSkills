@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 隐患清单 · 一键响应变更（2026-08-12 FDE 优化）
@@ -24,13 +24,17 @@ import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 
 PY = sys.executable
 SK_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # skill 根
 SCRIPTS = os.path.join(SK_DIR, 'scripts')
-LAYOUT = r'C:\Users\张谦\DoubaoWork\skills\安全隐患排版修改\layout_all.py'
+# 排版脚本位于同级 skill（动态推导，避免路径漂移；勿硬编码机器路径）
+LAYOUT = os.path.join(os.path.dirname(SK_DIR), '安全隐患排版修改', 'layout_all.py')
+
+re_date = re.compile(r'(\d{1,2})[.月](\d{1,2})')
 
 
 def run(cmd, label):
@@ -57,10 +61,6 @@ def infer_date(docx):
             year -= 1
         return '%d年%d月%d日' % (year, mon, day)
     return ''
-
-
-import re as _re
-re_date = _re.compile(r'(\d{1,2})[.月](\d{1,2})')
 
 
 def main():

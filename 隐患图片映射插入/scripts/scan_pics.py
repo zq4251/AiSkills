@@ -22,7 +22,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -309,7 +308,10 @@ def _analyze_pic(full_path: str, filename: str, bldg_from_dir: str = ''):
     stem_key = stem0[:m.start()] if m else stem0
     seq_num = None
     if is_after:
-        sm = re.search(r'(\d+)$', stem_key)
+        # 兼容「8-4#-2-闭合」「5#楼-7-闭合」这类尾带分隔符(-/_)的命名：
+        # 去 _闭合 后去掉尾部残留分隔符，再取末尾数字作为序号。
+        key_tail = re.sub(r'[-_＃#\u3000\s]+$', '', stem_key)
+        sm = re.search(r'(\d+)$', key_tail)
         seq_num = int(sm.group(1)) if sm else None
     # 后续解析全部基于 stem_key（如 8-5-1 自然解析出 bldg=8-5）
     stem = stem_key

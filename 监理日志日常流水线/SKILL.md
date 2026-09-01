@@ -31,9 +31,12 @@ agent_created: true
 
 ```bash
 PY="C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
-SKF="C:/Users/张谦/DoubaoWork/skills/监理日志日常流水线"
+SKF="C:/Users/张谦/AISkills/监理日志日常流水线"
 DATE=$(date +%F)   # 或显式传 --date YYYY-MM-DD
 ```
+
+> ⚠ 技能真实路径是 `C:/Users/张谦/AISkills/`，`C:/Users/张谦/.workbuddy/skills/` 是指向它的 junction，两者同一份文件，脚本路径用 AISkills 更稳。
+> ⚠ **不要给调用加 `-P`**：`init_today.py` 依赖同目录 `import locate_yesterday`，`-P`（PYTHONSAFEPATH）会把脚本目录踢出 `sys.path`，直接 ModuleNotFoundError。需要隔离时改用 `PYTHONPATH="$SKF/scripts"`。
 
 1. **初始化（无断点，4 项清单，见 `初始化约束.md`）**：`"$PY" "$SKF/scripts/init_today.py" --date $DATE` 负责 ① 当日目录 ③ 隐患清单底稿；AI 再手动补建 ① 监理日报复制改名 ② input.md 改今日信息 ④ `图片\` `隐患图片\` 空文件夹。**完成必须回读校验 4 项全到位**（缺项即遗漏，2026-08-27 曾漏监理日报本体）。退出码 0=成功 / 1=无昨日清单，提示人工新建。约束文件：`$SKF/初始化约束.md`
 2. **昨日定位（无断点）**：`"$PY" "$SKF/scripts/locate_yesterday.py" --date $DATE` → stdout 昨日清单路径（退出码 0 / 1 目录缺 / 2 文件缺 / 3 歧义→请用户指定）
@@ -76,7 +79,7 @@ DATE=$(date +%F)   # 或显式传 --date YYYY-MM-DD
 - skill：`安全隐患排版修改`，统一用官方串联入口 `layout_chain.py`（自动备份进 `.process/` → 中转链式跑 → 收口覆盖活文件 → 默认清空中转 → 复核图片零丢失）。
   ```bash
   PY="C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
-  SKF="C:/Users/张谦/DoubaoWork/skills/安全隐患排版修改"
+  SKF="C:/Users/张谦/AISkills/安全隐患排版修改"
   "$PY" "$SKF/layout_chain.py" "<清单.docx>" [--date YYYY年M月D日]
   ```
 
@@ -84,8 +87,8 @@ DATE=$(date +%F)   # 或显式传 --date YYYY-MM-DD
 - 统计：`hazard-rectification-stat` → JSON 落 `.process/hazard_stat_<date>.json`（默认）。
 - 汇报：`安全隐患汇报生成` → `工作目录根/安全隐患汇报_<YYYYMMDD>.docx`（三节，去括号平白直述）。
   ```bash
-  SKS="C:/Users/张谦/DoubaoWork/skills/hazard-rectification-stat"
-  SKR="C:/Users/张谦/DoubaoWork/skills/安全隐患汇报生成"
+  SKS="C:/Users/张谦/AISkills/hazard-rectification-stat"
+  SKR="C:/Users/张谦/AISkills/安全隐患汇报生成"
   "$PY" "$SKS/scripts/hazard_stat.py" "<清单.docx>"
   "$PY" "$SKR/scripts/gen_report.py" "<清单.docx>"
   ```
@@ -98,7 +101,7 @@ DATE=$(date +%F)   # 或显式传 --date YYYY-MM-DD
 - 列模式：脚本按封面 R4 表头自动识别（含「前期遗留」→ 4 列：前期遗留/当日发现/已整改/未整改；否则 3 列旧版兼容）。前期遗留 = 总 − 当日发现。
 - ⚠ 已知坑位（2026-08-14 修复固化）：① write 模式合计行累加前必须重置 `region_total`，否则 verify 与 write 两段累加导致合计翻倍；② 楼栋名映射须按数字前缀匹配正文真实楼栋名（正文 `5#` 不能映射成 `5号楼`，否则 5# 整栋漏统计）。两处均已修复，回归时勿回退。
   ```bash
-  SKF="C:/Users/张谦/DoubaoWork/skills/监理日志日常流水线"
+  SKF="C:/Users/张谦/AISkills/监理日志日常流水线"
   "$PY" "$SKF/scripts/coversheet_build.py" "<清单.docx>" --yesterday "昨日.docx"   # 只读
   "$PY" "$SKF/scripts/coversheet_build.py" "<清单.docx>" --yesterday "昨日.docx" --write  # 回写
   ```

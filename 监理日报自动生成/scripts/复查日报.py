@@ -3,9 +3,12 @@
 用法：python -P 复查日报.py 当日目录
 对象：当日目录/最新生成的 监理日报*.docx
 """
-import sys, os, glob, re
+import sys, os, glob, re, json
 from docx import Document
 from docx.oxml.ns import qn
+
+GOLD_DIR = r"D:\项目\黄石二中\监理日志\黄金基底"
+GOLD_SIG = os.path.join(GOLD_DIR, "format_signature.json")
 
 SECTION_ROW = {
     "人员机械": (4, 5),
@@ -45,6 +48,190 @@ def cell_paras(cell):
 def count_pics(doc):
     return sum(len(p._p.findall('.//' + qn('a:blip')))
                for t in doc.tables for row in t.rows for c in row.cells for p in c.paragraphs)
+
+# ---- 黄金基底格式比对（v2 新增） ----
+LABELS = {
+    6: "一、施工进展情况（今日计划）：", 8: "二、监理工作情况",
+    10: "三、存在问题及处理情况：", 14: "五、施工单位明日施工计划是否满足工期要求",
+    16: "六、总监理工程师签阅意见：",
+}
+FILL_CELLS = [(1, 3), (1, 6), (3, 0), (4, 0), (5, 0), (7, 0), (9, 0), (11, 0), (12, 0), (13, 0), (15, 0)]
+
+def _a(el, attr):
+    return el.get(qn('w:' + attr)) if el is not None else None
+
+def run_fmt_of(run_xml):
+    rpr = run_xml.find(qn('w:rPr'))
+    if rpr is None:
+        return None
+    rf = rpr.find(qn('w:rFonts'))
+    return {
+        "ascii": _a(rf, 'ascii') if rf is not None else None,
+        "eastAsia": _a(rf, 'eastAsia') if rf is not None else None,
+        "sz": _a(rpr.find(qn('w:sz')), 'val'),
+        "szCs": _a(rpr.find(qn('w:szCs')), 'val'),
+    }
+
+def tc_at(row_sig, row_xml, ci):
+    """按逻辑列索引 ci 定位对应 tc（考虑 gridSpan 合并），返回 (c_sig, tc_xml)"""
+    col = 0
+    for c_sig, tc in zip(row_sig, row_xml.findall(qn('w:tc'))):
+        span = c_sig["gridSpan"]
+        if col <= ci < col + span:
+            return c_sig, tc
+        col += span
+    return None, None
+
+def verify_gold(doc):
+    """与黄金基底签名逐项比对，返回 issues 列表（空=一致）"""
+    with open(GOLD_SIG, "r", encoding="utf-8") as f:
+        sig = json.load(f)
+    issues = []
+    # 1 行列数（表0 严格；表1 附件表行数=ceil(图片数/2) 动态生成，仅校验列数）
+    for tb_sig, tb in zip(sig["tables"], doc.tables):
+        if tb_sig["index"] == 0:
+            if (len(tb.rows), len(tb.columns)) != (tb_sig["rows"], tb_sig["cols"]):
+                issues.append(f"表{tb_sig['index']} {len(tb.rows)}x{len(tb.columns)} ≠ 黄金版 {tb_sig['rows']}x{tb_sig['cols']}")
+        else:
+            if len(tb.columns) != tb_sig["cols"]:
+                issues.append(f"表{tb_sig['index']} 列数 {len(tb.columns)} ≠ 黄金版 {tb_sig['cols']}")
+    t0, t0_sig = doc.tables[0], sig["tables"][0]
+    # 2 合并跨度
+    for ri, (row_sig, row) in enumerate(zip(t0_sig["rows_cells"], t0.rows)):
+        for ci, (c_sig, tc) in enumerate(zip(row_sig, row._tr.findall(qn('w:tc')))):
+            pr = tc.find(qn('w:tcPr'))
+            gs = pr.find(qn('w:gridSpan')) if pr is not None else None
+            span = int(gs.get(qn('w:val'))) if gs is not None else 1
+            if span != c_sig["gridSpan"]:
+                issues.append(f"R{ri}C{ci} 合并跨度 {span} ≠ 黄金版 {c_sig['gridSpan']}")
+    # 3 标签行文本
+    for ri, exp in LABELS.items():
+        got = t0.rows[ri].cells[0].text.strip()
+        if got != exp:
+            issues.append(f"标签行 R{ri} 被改动: {got!r} ≠ {exp!r}")
+    # 4 填充格字体属性
+    for (ri, ci) in FILL_CELLS:
+        c_sig, tc = tc_at(t0_sig["rows_cells"][ri], t0.rows[ri]._tr, ci)
+        if tc is None:
+            continue
+        ps = tc.findall(qn('w:p'))
+        runs = ps[0].findall(qn('w:r')) if ps else []
+        if not runs:
+            issues.append(f"R{ri}C{ci} 无 run（格式属性丢失）")
+            continue
+        exp = (c_sig or {}).get("run_fmt")
+        if not exp:
+            continue
+        exp_cmp = {k: exp.get(k) for k in ("ascii", "eastAsia", "sz", "szCs")}
+        got = run_fmt_of(runs[0])
+        if got != exp_cmp:
+            issues.append(f"R{ri}C{ci} 字体不符: {got} ≠ 黄金版 {exp_cmp}")
+    # 5 页面设置
+    sec, ps = doc.sections[0], sig.get("page", {})
+    for k, got in (("page_width", sec.page_width), ("page_height", sec.page_height),
+                   ("left_margin", sec.left_margin), ("top_margin", sec.top_margin)):
+        if ps.get(k) is not None and got != ps[k]:
+            issues.append(f"页面 {k} {got} ≠ 黄金版 {ps[k]}")
+    return issues
+
+def style_report(t):
+    """6.5 整体排版风格检查：子标题/进度句式/验收结论/句号/空格/天气/人数。"""
+    st = []
+    SUB_TITLES = {
+        7: "施工进展情况（今日计划）",
+        9: "现场巡视与验收",
+        11: "存在问题",
+        12: "整改情况：",
+        13: "四、今日进度完成情况",
+    }
+    # 6.5.1 子标题完整性：R7/R9/R11/R12/R13 首段必须为对应子标题
+    for ri, exp_sub in SUB_TITLES.items():
+        paras = t.rows[ri].cells[0].paragraphs
+        first = paras[0].text.strip() if paras else ""
+        if first != exp_sub:
+            st.append(f"R{ri} 首段子标题缺失/不符: {first!r} ≠ {exp_sub!r}")
+    # 6.5.2 R13 进度句式（用户规则 2026-08-29：完成=按施工计划完成；未完成=提取工序+其余按施工计划完成）
+    r13_paras = [p.text.strip() for p in t.rows[13].cells[0].paragraphs if p.text.strip()]
+    for line in r13_paras[1:]:
+        if not re.match(r"^\d+、", line):
+            continue
+        if "按施工计划完成" not in line:
+            st.append(f"R13 {line[:22]}... 缺'按施工计划完成'表述")
+        body = re.sub(r"^\d+、.+?[：:]", "", line)
+        if "未完成" not in body and re.search(r"\d+(\.\d+)?%", body):
+            st.append(f"R13 {line[:22]}... 全完成条目不应展开百分比明细")
+    # 6.5.3 验收/检测/材料条目结论句式（R9，双段式铁律）
+    r9_paras = [p.text.strip() for p in t.rows[9].cells[0].paragraphs if p.text.strip()]
+    section = None
+    accept_terms = ("验收合格", "检测结果合格", "验收通过", "同意进入下道工序",
+                    "结果合格", "构件固定牢靠", "确认无误", "符合设计及规范要求")
+    material_terms = ("验收结论合格", "准予进场投入使用", "同意进场投入使用", "验收合格")
+    for line in r9_paras:
+        if line == "现场巡视与验收":
+            section = "accept"
+            continue
+        if line == "二、材料进场":
+            section = "material"
+            continue
+        if line == "三、安全巡查":
+            section = "safe"
+            continue
+        if not re.match(r"^\d+、", line):
+            continue
+        if section == "accept" and not line.startswith("1、现场巡视") and not any(k in line for k in accept_terms):
+            st.append(f"R9 验收/检测条目缺结论: {line[:24]}...")
+        elif section == "material" and not any(k in line for k in material_terms):
+            st.append(f"R9 材料条目缺结论: {line[:24]}...")
+    # 6.5.4 正文编号条目句末句号
+    for ri in (7, 9, 11, 12, 13):
+        for pp in t.rows[ri].cells[0].paragraphs:
+            txt = pp.text.strip()
+            if not txt or txt in SUB_TITLES.values() or txt.startswith(("一、", "二、", "三、", "四、", "五、", "六、")):
+                continue
+            if re.match(r"^\d+、", txt) and not txt.endswith(("。", "；")):
+                st.append(f"R{ri} 编号条目句末缺句号: {txt[-22:]}")
+    # 6.5.5 无多余 ASCII 空格（规则8：不用空格分隔，工序间分号/并列顿号）
+    all_body = "\n".join(p.text for ri in (7, 9, 13) for p in t.rows[ri].cells[0].paragraphs)
+    if re.search(r"[\u4e00-\u9fff] [\u4e00-\u9fff]", all_body):
+        st.append("正文存在中文字符间 ASCII 空格（规则8）")
+    # 6.5.6 天气格式（上午：/下午：前缀）
+    if not t.rows[3].cells[0].text.strip().startswith("上午："):
+        st.append(f"R3 上午天气缺'上午：'前缀: {t.rows[3].cells[0].text.strip()!r}")
+    if not t.rows[3].cells[1].text.strip().startswith("下午："):
+        st.append(f"R3 下午天气缺'下午：'前缀: {t.rows[3].cells[1].text.strip()!r}")
+    # 6.5.7 人数汇总格式（限定区域施工总人数N人）
+    if "限定区域施工总人数" not in t.rows[4].cells[0].text:
+        st.append("R4 人数缺'限定区域施工总人数N人'汇总表述")
+    return st
+
+def numbering_report(t):
+    """7 编号连续检查：子标题重置；无编号条目跳过。返回报告行。"""
+    rep = ["【编号】"]
+    for ri, label in [(7, "施工进展"), (9, "监理工作")]:
+        paras = cell_paras(t.rows[ri].cells[0])
+        nums = []
+        expected = 1
+        ok = True
+        for txt in paras[1:]:
+            if txt.startswith(("一、", "二、", "三、", "四、", "五、", "六、")):
+                expected = 1
+                continue
+            m = re.match(r"^(\d+)、", txt)
+            if m:
+                n = int(m.group(1))
+                if n != expected:
+                    ok = False
+                nums.append(n)
+                expected = n + 1
+        rep.append(f"  {label} 编号 {'连续 ✓' if ok else '异常: ' + str(nums)}")
+    return rep
+
+def filename_report(t):
+    """8 文件名引用检查：对外不暴露内部名。返回报告行。"""
+    r12 = t.rows[12].cells[0].text
+    if "_V" in r12 or ".docx" in r12.replace("《安全隐患巡查整改销项清单08.25》", ""):
+        return ["【文件名】⚠️ 存在内部文件名泄漏(_V/.docx)"]
+    return ["【文件名】引用规范 ✓"]
 
 def main(day_dir):
     input_path = os.path.join(day_dir, "input.md")
@@ -117,6 +304,21 @@ def main(day_dir):
     r1 = t.rows[1]
     rep.append(f"【表头】日期[{r1.cells[3].text.strip()}] 星期[{r1.cells[6].text.strip()}]")
 
+    # 5.5 黄金基底格式比对（v2 新增：格式漂移拦截）
+    gold_ok = True
+    if os.path.exists(GOLD_SIG):
+        g_issues = verify_gold(doc)
+        if g_issues:
+            gold_ok = False
+            rep.append(f"【黄金版比对】✗ 与黄金基底不一致 {len(g_issues)} 处：")
+            for gi in g_issues[:12]:
+                rep.append("   - " + gi)
+            rep.append("   处置：用 init_day.py 从黄金基底重建当日基底后重跑渲染")
+        else:
+            rep.append("【黄金版比对】行列/合并/标签行/字体/页面设置 与黄金版一致 ✓")
+    else:
+        rep.append("【黄金版比对】跳过（未找到 format_signature.json）")
+
     # 6 加粗规则：子标题加粗、正文不加粗
     rep.append("【加粗】")
     for ri, label in [(7, "施工进展"), (9, "监理工作"), (11, "存在问题"), (12, "整改"), (13, "进度")]:
@@ -133,37 +335,29 @@ def main(day_dir):
                 rep.append(f"  ✗ R{ri} {'应粗未粗' if is_sub else '不应粗却粗'}: {txt[:25]}")
     rep.append("  加粗规则检查完成")
 
+    # 6.5 整体排版风格检查（v3 新增：表述风格 + 版式风格）
+    rep.append("【风格】整体排版风格检查")
+    st = style_report(t)
+    if st:
+        rep.append(f"  ✗ {len(st)} 项：")
+        for s in st[:15]:
+            rep.append("   - " + s)
+        if len(st) > 15:
+            rep.append(f"   ... 其余 {len(st) - 15} 项省略")
+    else:
+        rep.append("  子标题/进度句式/验收结论/材料结论/句号/空格/天气/人数 全部符合 ✓")
+
     # 7 编号连续（分段检查：子标题重置；无编号条目如安全巡查跳过）
-    rep.append("【编号】")
-    for ri, label in [(7, "施工进展"), (9, "监理工作")]:
-        paras = cell_paras(t.rows[ri].cells[0])
-        nums = []
-        expected = 1
-        ok = True
-        for txt in paras[1:]:
-            if txt.startswith(("一、", "二、", "三、", "四、", "五、", "六、")):
-                expected = 1
-                continue
-            m = re.match(r"^(\d+)、", txt)
-            if m:
-                n = int(m.group(1))
-                if n != expected:
-                    ok = False
-                nums.append(n)
-                expected = n + 1
-        rep.append(f"  {label} 编号 {'连续 ✓' if ok else '异常: ' + str(nums)}")
+    rep.extend(numbering_report(t))
 
     # 8 文件名引用（对外不暴露内部名）
-    r12 = t.rows[12].cells[0].text
-    if "_V" in r12 or ".docx" in r12.replace("《安全隐患巡查整改销项清单08.25》", ""):
-        rep.append("【文件名】⚠️ 存在内部文件名泄漏(_V/.docx)")
-    else:
-        rep.append("【文件名】引用规范 ✓")
+    rep.extend(filename_report(t))
 
     # 9 结论
     hard = []
     if has_ph: hard.append("占位符残留")
     if not pic_ok: hard.append("图片数量不符")
+    if not gold_ok: hard.append("格式与黄金版不一致")
     rep.append("=" * 46)
     rep.append(f"【结论】{'全部通过，可交付' if not hard else '硬性项未过：' + '、'.join(hard)}")
     rep.append("=" * 46)

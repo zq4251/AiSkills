@@ -21,8 +21,6 @@ import os
 import datetime
 from docx import Document
 
-PY = "C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
-
 # 中文日期格式：2026年8月2日（年/月/日均可 1~2 位）
 CN_DATE = re.compile(r"(\d{4}年\d{1,2}月\d{1,2}日)")
 # 表头行判定：必须同时含「楼栋：」与「日期：」

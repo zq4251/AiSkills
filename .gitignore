@@ -15,3 +15,18 @@ _bm_skillid_migration.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 脚本历史备份
+*.bak_*
+
+# Word 历史模板备份
+*备份*.docx
+
+# WorkBuddy 迁移状态文件
+.model_invocation_to_override_migration.json
+.user_invocable_only_to_off_migration.json

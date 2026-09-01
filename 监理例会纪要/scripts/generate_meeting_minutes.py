@@ -6,7 +6,7 @@
 ★ 排版完全复刻023模板（缩进/行距/字体/签章对齐）
 ★ 一次性输出，无需手工修改
 """
-import shutil, os
+import shutil, os, re
 from docx import Document
 from docx.shared import Pt, Emu
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -47,7 +47,7 @@ def _new_para(cell, text='', bold=False, indent=0, align=WD_ALIGN_PARAGRAPH.LEFT
     return p
 
 def hdr(cell, t): return _new_para(cell, t, bold=True, indent=0)
-def sub(cell, t): return _new_para(cell, t, bold=True, indent=0)
+sub = hdr  # 与 hdr 完全同义，保留别名以匹配语义化调用点
 def bdy(cell, t): return _new_para(cell, t, bold=False, indent=INDENT_BODY)
 def hng(cell, t): return _new_para(cell, t, bold=False, indent=INDENT_HANG)
 
@@ -269,7 +269,6 @@ cell2 = doc2.tables[0].rows[7].cells[0]
 texts = [p.text.strip() for p in cell2.paragraphs if p.text.strip()]
 
 # 检查是否还有非限定区域的建筑内容（用更精确的匹配，避免误认8-1#楼中的"1#楼"）
-import re
 forbidden_patterns = {
     '1#楼（科技楼）': '1#楼（科技楼）',
     '2#楼（高一教学楼）': '2#楼（高一教学楼）',

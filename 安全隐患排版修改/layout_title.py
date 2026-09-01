@@ -14,6 +14,7 @@
 import argparse
 import os
 from docx import Document
+from docx.shared import Pt
 
 TITLE_TEXT = '安全隐患巡查整改销项清单'
 
@@ -21,12 +22,12 @@ TITLE_TEXT = '安全隐患巡查整改销项清单'
 def tune(p, size=None, after_pt=None, before_pt=0, single=True):
     if size is not None:
         for r in p.runs:
-            r.font.size = __import__('docx').shared.Pt(size)
+            r.font.size = Pt(size)
     pf = p.paragraph_format
     if before_pt is not None:
-        pf.space_before = __import__('docx').shared.Pt(before_pt)
+        pf.space_before = Pt(before_pt)
     if after_pt is not None:
-        pf.space_after = __import__('docx').shared.Pt(after_pt)
+        pf.space_after = Pt(after_pt)
     if single:
         pf.line_spacing = 1.0
 

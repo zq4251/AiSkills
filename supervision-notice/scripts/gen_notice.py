@@ -42,7 +42,9 @@ def build_notice(src_template, out_path, new_no, old_no,
     images: list[str] 图片路径, 可None
     """
     if images:
-        for p in images: assert os.path.isfile(p), f"图片缺失: {p}"
+        for p in images:
+            if not os.path.isfile(p):
+                raise FileNotFoundError(f"图片缺失: {p}")
     shutil.copyfile(src_template, out_path)
     doc = Document(out_path)
 
