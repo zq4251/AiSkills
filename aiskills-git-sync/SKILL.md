@@ -1,7 +1,14 @@
 ---
 name: aiskills-git-sync
+version: 1.0.0
 description: 将本机 AISkills 仓库（三个 Agent skills 目录 Junction 的主仓库）的 Skill 变更同步到 GitHub，并在仓库 .git/refs 或 pack 文件被外部删除、git 报 "not a git repository" 时完成诊断与恢复。触发词：同步 AISkills、上传 skill 到 github、SKILL_UPLOAD_PLAN、skill 同步 git、git 仓库损坏/refs 丢失恢复。
 agent_created: true
+triggers:
+  - 同步 AISkills
+  - 上传 skill 到 github
+  - SKILL_UPLOAD_PLAN
+  - git 仓库损坏
+  - refs 丢失
 ---
 
 # AISkills → GitHub 同步与仓库修复
