@@ -179,7 +179,10 @@ def read_detail_rows(list_docx):
             if len(r.cells) < 6:
                 continue
             content = r.cells[2].text.strip()
-            content = content.replace('问题：', '').split('。完成时限')[0].strip()
+            content = content.replace('问题：', '').replace('问题:', '')
+            # 2026-09-10 修复：源清单存在「…。\n完成时限：…」换行变体，原 split('。完成时限') 会漏匹配
+            content = re.split(r'(?:完成时限|整改时限|要求完成时间|完成时间)', content)[0]
+            content = re.sub(r'\s+', ' ', content).strip(' 。、，；,')
             # 闭合：col5 是否有图
             closed = len(r.cells[5]._tc.findall('.//' + qn('w:drawing'))) > 0
             if content:

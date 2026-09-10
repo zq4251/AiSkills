@@ -141,7 +141,23 @@ def main():
     ap.add_argument("--today", required=True)
     ap.add_argument("--dry-run", action="store_true", help="只输出待删清单，不修改文件")
     ap.add_argument("--process-dir", default=None, help="过程目录（备份/报告），默认 <today父目录>/.process")
+    ap.add_argument("--ledger", default=None, help="历史闭合台账 json（方案B：closure_ledger.py 生成）。提供后，"
+                                                    "今日行若在前面任一日已闭合，即使昨日清单无此行也删除，防多日闭合隐患滑回")
     args = ap.parse_args()
+
+    # ---- 方案B：加载历史闭合台账（全额跨日去重：不只比昨日，还比全部历史闭合） ----
+    ledger_sigs_by_bldg = {}
+    if args.ledger and os.path.exists(args.ledger):
+        import json as _json
+        with open(args.ledger, encoding='utf-8') as _f:
+            _led = _json.load(_f)
+        for _b, _items in (_led.get('by_building') or {}).items():
+            ledger_sigs_by_bldg[_b] = {it['sig'] for it in _items}
+        print("[dedup] 已加载历史闭合台账 %d 个楼栋，%d 条闭合签名"
+              % (len(ledger_sigs_by_bldg), sum(len(v) for v in ledger_sigs_by_bldg.values())))
+    elif args.ledger:
+        print("[dedup] ⚠ --ledger 指定但文件不存在: %s（退回仅按昨日去重）" % args.ledger)
+
 
     # 过程目录：与「安全隐患自动填表」skill 约定一致，备份与报告均落 .process/
     process_dir = args.process_dir or os.path.join(os.path.dirname(os.path.abspath(args.today)), ".process")
@@ -183,6 +199,12 @@ def main():
                 to_delete_idx.append(ri)
                 total_blank += 1
                 report_lines.append("  [删·空白行] seq=%s" % r["seq"])
+                continue
+            # 方案B：历史闭合台账优先——该隐患前面任一日已闭环，即使昨日清单已不含此行也删除（防多日闭合滑回）
+            if ledger_sigs_by_bldg and r["sig"] in ledger_sigs_by_bldg.get(bname, set()):
+                to_delete_idx.append(ri)
+                total_del += 1
+                report_lines.append("  [删·历史已闭合台账] seq=%s | %s" % (r["seq"], r["content"][:22]))
                 continue
             if r["sig"] in all2:
                 if r["sig"] in closed2:

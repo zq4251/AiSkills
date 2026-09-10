@@ -27,6 +27,9 @@ __pycache__/
 # Word 历史模板备份
 *备份*.docx
 
+# 语料/文档历史备份
+*_备份_*.md
+
 # WorkBuddy 迁移状态文件
 .model_invocation_to_override_migration.json
 .user_invocable_only_to_off_migration.json

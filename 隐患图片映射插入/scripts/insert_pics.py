@@ -182,6 +182,11 @@ def find_block_elements(doc, block_name):
         p = Paragraph(el, doc)
         t = p.text.strip()
         if t.startswith('楼栋：'):
+            # 2026-09-07 修复：必须比对楼栋名（曾因不比对导致删块/定位命中第一个块，
+            # 目标块非首个时误删他块——8.7 实证 5# 块被误删）。不匹配则继续扫描。
+            m_name = re.search(r'楼栋：([^\s　]+)', t)
+            if m_name and normalize_bldg_name(m_name.group(1)) != normalize_bldg_name(block_name):
+                continue
             # 块起点：该段落之前的"安全隐患巡查整改销项清单"标题段 + 项目段
             # 完整块 = [标题段, 项目段, 楼栋段, 表]
             title_el = None

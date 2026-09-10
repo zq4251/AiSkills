@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""
+r"""
 监理日报 -> 区域拆分 批量生成器（V1.0 定版）
 从 daily_json/daily_YYYYMMDD.json 读取每日提取数据，按 V1.0 版式生成 3 张独立签认页。
-输出到 D:\项目\黄石二中\监理日志\2026年8月\拆分日志\ 下。
-用法：python gen_batch_v10.py [日期1 日期2 ...]（不传则跑全部 14 天）
+输出到 <JL_OUT_BASE 或默认 8 月拆分日志> 下。
+用法：python gen_batch_v10.py [日期1 日期2 ...]（不传则跑全部 DAYS）
 """
 import os, sys, json, re, shutil
 from copy import deepcopy
@@ -14,8 +14,14 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 
 WORK = r'D:\WorkBuddy-space\2026-08-19-17-05-54'
-TEMPLATE_V1 = r'D:\项目\黄石二中\监理日志\2026年8月\8月16日\监理日报_区域签认页_V1.0_20260816.docx'
-OUT_BASE = r'D:\项目\黄石二中\监理日志\2026年8月\拆分日志'
+# 固化模板（2026-09-05）：skill 内去数据化标准模板，与项目目录解耦；
+# 环境变量 JL_TEMPLATE 可覆盖。模板由 make_template.py 从 8/16 定版派生，气象值已清空。
+TEMPLATE_V1 = os.environ.get(
+    'JL_TEMPLATE',
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                 'templates', '区域签认页模板_V1.0.docx'))
+# 输出目录：默认 2026年8月\拆分日志；跨月（如9月）时用环境变量 JL_OUT_BASE 覆盖
+OUT_BASE = os.environ.get('JL_OUT_BASE', r'D:\项目\黄石二中\监理日志\2026年8月\拆分日志')
 JSON_DIR = os.path.join(WORK, 'daily_json')
 
 DAYS = [
@@ -24,6 +30,10 @@ DAYS = [
     ('20260818', '8月18日'), ('20260819', '8月19日'), ('20260820', '8月20日'),
     ('20260821', '8月21日'), ('20260822', '8月22日'), ('20260823', '8月23日'),
     ('20260824', '8月24日'), ('20260825', '8月25日'),
+    ('20260826', '8月26日'), ('20260827', '8月27日'), ('20260828', '8月28日'),
+    ('20260829', '8月29日'), ('20260830', '8月30日'), ('20260831', '8月31日'),
+    ('20260901', '9月1日'), ('20260902', '9月2日'), ('20260903', '9月3日'),
+    ('20260904', '9月4日'),
 ]
 
 
@@ -285,6 +295,7 @@ def build_day(date_str, month_dir):
         fill_w(ct.rows[3].cells[4], 'humidity')
         fill_w(ct.rows[3].cells[5], 'wind_dir')
         fill_w(ct.rows[3].cells[6], 'wind_level')
+        set_cell_value(ct.rows[0].cells[0], '监理日记')  # 标题：拆分时改为监理日记（用户 2026-09-05 定，模板保持监理日报原文）
         set_cell_text(ct.rows[4].cells[0], '%s  监理工程师：' % reg['label'], 14, False)
         set_cell_text(ct.rows[5].cells[0], reg['head'], 14, False)
         set_cell_text(ct.rows[7].cells[0], reg['prog'], 14, False)
@@ -350,14 +361,14 @@ def build_day(date_str, month_dir):
     lines.append('')
     lines.append('【三】数据自洽性')
     lines.append('-' * 70)
-    lines.append('  源文件：%s\\*监理日报*.docx + *销项清单*.docx' % os.path.join(r'D:\项目\黄石二中\监理日志\2026年8月', month_dir))
+    lines.append('  源文件：%s\\*监理日报*.docx' % os.path.join(os.path.dirname(OUT_BASE), month_dir))
     w = data.get('weather', {})
     if w.get('date_display'):
         lines.append('  当日气象（按当天源文件填充）：%s %s 上午%s/下午%s %s℃ 湿度%s%% %s%s' % (
             w.get('date_display', ''), w.get('weekday', ''), w.get('am', ''), w.get('pm', ''),
             w.get('temp', ''), w.get('humidity', ''), w.get('wind_dir', ''), w.get('wind_level', '')))
     else:
-        lines.append('  ⚠ 气象未提取到（保留模板 8/16 值），需人工补全。')
+        lines.append('  ⚠ 气象未提取到（模板值为空，docx 中该栏空白），需人工补全。')
     lines.append('  注：人数/施工/进度/气象为自动提取（A级可靠）；验收/材料/安全/质量为自动归属，待确认项见上。')
     with open(txt_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))

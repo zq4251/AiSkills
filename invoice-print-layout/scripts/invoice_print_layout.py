@@ -79,8 +79,8 @@ def collect_files(src_dir, exclude_keywords):
         for f in sorted(files):
             if not f.lower().endswith('.pdf'):
                 continue
-            # 排除已生成的打印相关PDF（含"打印"的均为排版输出）
-            if '打印' in f:
+            # 排除已生成的打印版输出（文件名以"发票打印版"或含"打印版_"为准，避免误伤含"打印纸"等品名的发票）
+            if f.startswith('发票打印版') or '打印版' in f:
                 continue
             # 排除含关键词的文件
             if any(kw in f for kw in exclude_keywords):

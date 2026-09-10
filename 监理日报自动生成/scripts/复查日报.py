@@ -53,7 +53,8 @@ def count_pics(doc):
 LABELS = {
     6: "一、施工进展情况（今日计划）：", 8: "二、监理工作情况",
     10: "三、存在问题及处理情况：", 14: "五、施工单位明日施工计划是否满足工期要求",
-    16: "六、总监理工程师签阅意见：",
+    # v2（2026-09-04）：R16 增"记录人："栏（48 空格分隔），标题 R0"监理日报"→"监理日志"
+    16: "六、总监理工程师签阅意见：" + " " * 48 + "记录人：",
 }
 FILL_CELLS = [(1, 3), (1, 6), (3, 0), (4, 0), (5, 0), (7, 0), (9, 0), (11, 0), (12, 0), (13, 0), (15, 0)]
 
@@ -178,7 +179,14 @@ def style_report(t):
             continue
         if not re.match(r"^\d+、", line):
             continue
-        if section == "accept" and not line.startswith("1、现场巡视") and not any(k in line for k in accept_terms):
+        # 结论检查仅针对标题含"验收/检测/试验/拉拔/闭水/蓄水"等验收检测类条目；
+        # 工作配合类（安全生产教育培训/监理例会/迎接检查/审查报审方案等）按"只述工作不提结果"风格，不要求结论句式（2026-09-02 修正误报）
+        acc_head = ""
+        _m = re.match(r"^\d+、(.+?)[:：]", line)
+        if _m:
+            acc_head = _m.group(1)
+        is_check_item = bool(re.search(r"(验收|检测|试验|拉拔|闭水|蓄水|回弹)", acc_head))
+        if section == "accept" and not line.startswith("1、现场巡视") and is_check_item and not any(k in line for k in accept_terms):
             st.append(f"R9 验收/检测条目缺结论: {line[:24]}...")
         elif section == "material" and not any(k in line for k in material_terms):
             st.append(f"R9 材料条目缺结论: {line[:24]}...")
@@ -232,6 +240,76 @@ def filename_report(t):
     if "_V" in r12 or ".docx" in r12.replace("《安全隐患巡查整改销项清单08.25》", ""):
         return ["【文件名】⚠️ 存在内部文件名泄漏(_V/.docx)"]
     return ["【文件名】引用规范 ✓"]
+
+
+STOPWORDS = {"存在", "问题", "不符合", "要求", "规范", "上述", "监理", "施工", "单位", "现场",
+             "整改", "到位", "复查", "合格", "方可", "下道", "工序", "已经", "已要求", "已现场",
+             "设计", "图纸", "检测", "过后", "进行", "完成", "发现", "指出", "楼", "宿舍"}
+
+
+def _prev_log_path(t, day_dir):
+    """由报表日期推昨日日报路径（跨月回退上月目录）。"""
+    m = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", t.rows[1].cells[3].text)
+    if not m:
+        return None, None
+    y, mo, d = map(int, m.groups())
+    import datetime
+    yd = datetime.date(y, mo, d) - datetime.timedelta(days=1)
+    # day_dir = …/2026年9月/9月7日 → 月份根 = 上两级；跨月（如 9月1日→8月31日）自动切目录
+    month_root = os.path.dirname(os.path.abspath(day_dir))
+    base_dir = os.path.dirname(month_root)
+    ydir = os.path.join(base_dir, f"{yd.year}年{yd.month}月", f"{yd.month}月{yd.day}日")
+    if not os.path.isdir(ydir):
+        return yd, None
+    # 兼容两种成品命名（v2 黄金版后正式名渐改用"监理日志"）
+    cands = glob.glob(os.path.join(ydir, "*监理日志*.docx")) or \
+            glob.glob(os.path.join(ydir, "*监理日报*.docx"))
+    if not cands:
+        return yd, None
+    # 排除空白基底克隆件：取最大体积（成品含图/文本必大于克隆件）
+    return yd, max(cands, key=os.path.getsize)
+
+
+def quality_carryover_report(t, day_dir):
+    """10 质量问题闭环延续检查（2026-09-07 张谦新增，软检查不阻断）：
+    读昨日监理日报 R11 存在问题及处理 的"质量方面"逐项，
+    检查今日处理情况（R11/R12）是否对其形成闭环/延续描写（关键词命中）。"""
+    rep = ["【质量闭环】"]
+    yd, prev_path = _prev_log_path(t, day_dir)
+    if yd is None:
+        rep.append("  跳过（报表日期解析失败）")
+        return rep
+    if not prev_path:
+        rep.append(f"  跳过（未找到 {yd.month}月{yd.day}日 监理日报）")
+        return rep
+    try:
+        prev = Document(prev_path)
+        prev_r11 = prev.tables[0].rows[11].cells[0].text
+    except Exception as e:
+        rep.append(f"  跳过（昨日日报解析失败: {type(e).__name__}）")
+        return rep
+    i = prev_r11.find("质量方面")
+    if i < 0 or "未提出新增质量问题" in prev_r11[i:i+60]:
+        rep.append(f"  昨日({yd.month}月{yd.day}日)无质量问题待延续 ✓")
+        return rep
+    seg = prev_r11[i:]
+    items = re.split(r"[（(]\d[)）]", seg)[1:] or [seg]
+    today = "\n".join(c.text for r in t.rows for c in r.cells)
+    rep.append(f"  昨日质量问题 {len(items)} 项，逐项核对今日处理情况：")
+    for n, item in enumerate(items, 1):
+        fact = item.split("。")[0].strip()
+        if not fact:
+            continue
+        toks = [w for w in re.findall(r"[0-9A-Za-z#\-\u4e00-\u9fa5]{2,}", fact)
+                if w not in STOPWORDS and len(w) >= 2]
+        toks.sort(key=len, reverse=True)
+        hits = sum(1 for w in toks[:6] if w in today)
+        brief = fact[:34] + ("…" if len(fact) > 34 else "")
+        if hits >= 2:
+            rep.append(f"  ({n}) 已延续闭环 ✓ {brief}")
+        else:
+            rep.append(f"  ({n}) ✗ 今日处理情况未提及，需补充闭环/延续表述：{brief}")
+    return rep
 
 def main(day_dir):
     input_path = os.path.join(day_dir, "input.md")
@@ -352,6 +430,9 @@ def main(day_dir):
 
     # 8 文件名引用（对外不暴露内部名）
     rep.extend(filename_report(t))
+
+    # 10 质量问题闭环延续检查（软检查：昨日监理日志提出的质量问题是否在今日处理情况中形成闭环描写）
+    rep.extend(quality_carryover_report(t, day_dir))
 
     # 9 结论
     hard = []

@@ -287,21 +287,30 @@ def main():
     # 2. 填主表占位符
     cell = doc.tables[0].cell(0, 0)
     for p in cell.paragraphs:
-        # 事由
-        replace_paragraph_text(p, "【待填：楼栋及违规现象概述】", args.summary)
-        # 检查日期 + 违规事实
-        if "【待填：检查日期】" in p.text:
-            replace_paragraph_text(p, "【待填：检查日期】", args.inspect_date)
-        if "【待填：违规事实梗概" in p.text:
-            # 占位符可能含逗号后的示例文字，用正则匹配整个占位符
-            full = p.text
-            new_full = re.sub(r"【待填：违规事实梗概[^】]*】", args.facts, full)
-            if new_full != full:
-                runs = p.runs
-                if runs:
-                    runs[0].text = new_full
-                    for r in runs[1:]:
-                        r.text = ""
+        full = p.text
+        # 事由（母本占位符实际为：事由：【待填：楼栋及违规现象概括性描述10字以内】\n内容：，
+        # 占位符常跨 run 拆分，须正则整段替换）
+        m = re.search(r"【待填：楼栋及违规现象[^】]*】", full)
+        if m:
+            full = full.replace(m.group(0), args.summary)
+        # 检查日期
+        if "【待填：检查日期】" in full:
+            full = full.replace("【待填：检查日期】", args.inspect_date)
+        # 违规事实（母本占位符实际为：...现场检查发现【待填：违规事实详情，如XX楼...】。）
+        if "现场检查发现【待填：违规事实" in full:
+            facts = args.facts
+            if args.related_notice:
+                # 兼容用户已在 facts 中自带关联引用（详见…/（详见…））的情况，去重后统一由脚本追加
+                facts = re.sub(r"[（(]?详见\s*《?\s*监理工程师通知单[^）)]*[）)]?", "", facts).strip("，。")
+            full = re.sub(r"【待填：违规事实[^】]*】", facts, full)
+            if args.related_notice and "详见监理工程师通知单" not in full:
+                full = full.rstrip("。") + "。详见监理工程师通知单" + args.related_notice + "。"
+        if full != p.text:
+            runs = p.runs
+            if runs:
+                runs[0].text = full
+                for r in runs[1:]:
+                    r.text = ""
         # 条款
         replace_paragraph_text(p, "【待填：条款】", clause_num)
         replace_paragraph_text(p, "【待填：条款内容】", clause_text)
