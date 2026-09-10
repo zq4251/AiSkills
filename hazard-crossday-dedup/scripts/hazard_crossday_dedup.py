@@ -293,7 +293,11 @@ def main():
             m_now = get_total_pages(tp)
             n_rows = len(tbl_check.rows) - 1
             exp = max(1, math.ceil(n_rows / ROWS_PER_PAGE))
-            report_lines.append("  %s：标记共%d页 / 应共%d页 %s" % (bname2, m_now, exp, "✓" if m_now == exp else "⚠不一致"))
+            report_lines.append("  %s：标记共%s页 / 应共%d页 %s" % (
+                bname2,
+                "未标记" if m_now is None else m_now,
+                exp,
+                "✓" if m_now == exp else "⚠不一致"))
     except Exception as e:
         report_lines.append("  ⚠ 二次复核异常：%s" % e)
 
