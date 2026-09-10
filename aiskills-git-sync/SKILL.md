@@ -48,13 +48,15 @@ def git(*a):
 ```
 
 1. `git status --short --untracked-files=all` —— 盘点变更，人工核对
-2. 确认 `.gitignore` 覆盖垃圾类别（见第四节）
-3. `git fetch origin` → 比较 `git rev-list --count main..origin/main`；有差异才 rebase
-4. 分两批提交（结构清晰）：
+2. **确认写入已停止**：打印待提交文件的 mtime 并与当前时间比对。若数秒前仍在变化，说明有并发会话/外部进程正在写入，等其稳定后再提交，避免提交半写入内容（本仓库已多次发生）。
+3. 确认 `.gitignore` 覆盖垃圾类别（见第四节）
+4. `git fetch origin` → 比较 `git rev-list --count main..origin/main`；有差异才 rebase
+5. 分两批提交（结构清晰）：
    - 提交 1：新增文件（`git add -- <新路径...>`）
    - 提交 2：修改文件（`git add -A`）
-5. `git push origin main`
-6. 验证：`git status -sb` 无 ahead、`git ls-remote origin main` 的 hash == 本地 `git rev-parse main`
+6. `git push origin main`
+7. 验证：`git status -sb` 无 ahead、`git ls-remote origin main` 的 hash == 本地 `git rev-parse main`
+8. **push 后重建 `refs/remotes/origin/main`**（必然消失，见第三节末）
 
 ## 三、故障：git 报 "not a git repository" 但 .git 存在
 
@@ -80,11 +82,20 @@ os.listdir(r"...\.git\objects\pack")   # 只有 .idx 没有 .pack → 对象库�
 4. **清孤儿索引 + 重新拉取对象**：删除 `objects/pack/multi-pack-index` 与所有 `pack-*.idx`（对应 `.pack` 已丢失，属废文件），然后 `git fetch origin --prune` 重新下载 pack。
 5. **验证**：`git fsck`（仅 dangling blob 属正常）、`git rev-parse main origin/main`、`git status -sb`。
 
-### 已观测的复发现象
+### 已观测的复发现象（可复现）
 
-`.git/refs/remotes/origin/main` 在每次 git 操作后**会再次消失**，`git status -sb` 反复显示 `[gone]`——存在持续性外部进程删除 `.git` 内容。可疑：Syncthing 跨机同步 `.git`、C 盘空间清理、skills 自动同步机制。
+**每次 `git push` 之后，`.git/refs/remotes/origin/main` 必定消失**，`git status -sb` 显示 `## main...origin/main [gone]`。判断为外部机制在清理 `.git/refs`（与第三节的仓库损坏同源）。
 
-**建议**：将 `AISkills/.git` 加入 Syncthing 忽略列表；不要让 `.git` 参与跨机同步。功能不受影响（push/pull 均正常），仅状态显示异常，可手动重建该 ref。
+- **影响面**：仅状态显示异常。push / pull / commit 功能均正常，远程数据无风险。
+- **处置**：push 后用 Python 或直接写文件重建该引用：
+
+```python
+os.makedirs(os.path.join(REPO, ".git", "refs", "remotes", "origin"), exist_ok=True)
+open(..., "w", encoding="utf-8", newline="\n").write("<本地 main 的 sha>\n")
+# 另写入 refs/remotes/origin/HEAD = "ref: refs/remotes/origin/main\n"
+```
+
+**根因预防建议**：将 `AISkills/.git` 加入 Syncthing 忽略列表——`.git` 参与跨机同步是已知的仓库损坏诱因；同时排查 C 盘空间清理与 skills 自动同步进程是否扫描到 `.git`。
 
 ## 四、不应提交的文件（.gitignore 已覆盖）
 
