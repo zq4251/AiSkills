@@ -6,6 +6,7 @@
 真实目录只读，不做任何写入。
 """
 import argparse
+import glob
 import os
 import shutil
 import sys
@@ -18,8 +19,6 @@ NEED_FILES = [
     ".process/生成内容.json",
     ".process/施工情况提取.json",
     ".process/模板匹配.json",
-    ".process/基底_20261013_渲染前.docx",
-    ".process/hazard_stat_2026-10-13.json",
 ]
 
 
@@ -41,6 +40,15 @@ def build(date_tag="2026-10-13"):
         t = os.path.join(dst, rel.replace("/", os.sep))
         shutil.copy2(s, t)
         copied.append(rel)
+    # 基底 docx（按日命名：基底_YYYYMMDD_渲染前.docx）
+    for s in glob.glob(os.path.join(src, ".process", "基底_*_渲染前.docx")):
+        shutil.copy2(s, os.path.join(dst, ".process", os.path.basename(s)))
+        copied.append(os.path.basename(s))
+    # 隐患统计
+    hs = os.path.join(src, ".process", f"hazard_stat_{date_tag}.json")
+    if os.path.isfile(hs):
+        shutil.copy2(hs, os.path.join(dst, ".process", os.path.basename(hs)))
+        copied.append(os.path.basename(hs))
     # 图片统一
     src_pics = os.path.join(src, ".process", "图片统一")
     dst_pics = os.path.join(dst, ".process", "图片统一")
