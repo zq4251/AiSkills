@@ -1,0 +1,439 @@
+# -*- coding: utf-8 -*-
+"""
+run_hazard.py —— 安全隐患清单流水线 · 单一入口编排（2026-10 重构版）
+
+设计原则（对应 12-factor Factor 8: Own your control flow）:
+  · 工序顺序只在**本文件**定义一处 —— 消掉原三份矛盾清单
+  · 每步落 .process/stepNN_*.json（产物即证据），下一步先查上一步产物
+  · 判定下沉：needs_dedup() 由代码算，判不出 → 抛异常停下
+  · 跳过必须留 evidence，禁止静默跳过
+  · 模型不再"记住工序"，只被调用处理判定与断点
+
+工序（固定顺序，代码写死）:
+  P0 preflight     开工前置检查
+  P1 locate        昨日清单定位
+  P2 needs_dedup   去重判定（下沉）
+  P3 dedup         跨日去重
+  P4 pics          图片映射插入（分阶段）
+  P5 layout        排版规范化
+  P6 sectpr        清除段内 sectPr（根治空白页）
+  P7 stat          统计 JSON
+  P8 pagemark      两个页数回写
+  P9 cover         封面核对/回写
+  P10 report       三版汇报
+  P11 gate         交付闸门
+
+用法:
+  python run_hazard.py --date 2026-10-08              # 全流程
+  python run_hazard.py --date 2026-10-08 --step dedup --force   # 单步重跑
+  python run_hazard.py --date 2026-10-08 --dry-run    # 只打印计划
+"""
+import sys
+import os
+import io
+import json
+import math
+import glob
+import shutil
+import argparse
+import datetime
+import subprocess
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+
+# ── 环境常量 ──────────────────────────────────────────────────────
+PY = r"C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
+SK_ROOT = r"C:/Users/张谦/AISkills"
+SK_SELF = os.path.join(SK_ROOT, "安全隐患清单流水线-10月版")
+SK_DEDUP = os.path.join(SK_ROOT, "hazard-crossday-dedup")
+SK_PICS = os.path.join(SK_ROOT, "隐患图片映射插入")
+SK_LAYOUT = os.path.join(SK_ROOT, "安全隐患排版修改")
+SK_STAT = os.path.join(SK_ROOT, "hazard-rectification-stat")
+SK_REPORT = os.path.join(SK_ROOT, "安全隐患汇报生成")
+SK_FILL = os.path.join(SK_ROOT, "安全隐患自动填表")
+SK_FLOW = os.path.join(SK_ROOT, "监理日志日常流水线")
+
+LOG_ROOT = r"D:\项目\黄石二中\监理日志"
+
+# 工序定义：(id, 名称, 是否破坏性)
+STEPS = [
+    ("preflight", "开工前置检查", False),
+    ("locate",    "昨日清单定位", False),
+    ("needs_dedup", "去重判定", False),
+    ("dedup",     "跨日去重", True),
+    ("pics",      "图片映射插入", True),
+    ("layout",    "排版规范化", True),
+    ("sectpr",    "清除段内sectPr", True),
+    ("stat",      "统计 JSON", False),
+    ("pagemark",  "两个页数回写", True),
+    ("cover",     "封面核对/回写", True),
+    ("report",    "三版汇报", False),
+    ("gate",      "交付闸门", False),
+]
+STEP_IDS = [s[0] for s in STEPS]
+
+
+def cn(d):
+    return f"{d.year}年{d.month}月{d.day}日"
+
+
+def day_dir(d):
+    return os.path.join(LOG_ROOT, f"{d.year}年{d.month}月", f"{d.month}月{d.day}日")
+
+
+def process_dir(d):
+    return os.path.join(day_dir(d), ".process")
+
+
+def find_list(d):
+    root = day_dir(d)
+    for pat in ("安全隐患巡查整改销项清单%m.%d.docx",
+                "安全隐患巡查整改销项清单%m%d.docx"):
+        p = os.path.join(root, d.strftime(pat))
+        if os.path.exists(p):
+            return p
+    hits = [x for x in glob.glob(os.path.join(root, "*销项清单*.docx"))
+            if not os.path.basename(x).startswith("~$")]
+    return hits[0] if hits else None
+
+
+# ── 状态文件（短期记忆）──────────────────────────────────────────
+def state_path(d):
+    return os.path.join(process_dir(d), f"state_{d.isoformat()}.json")
+
+
+def load_state(d):
+    p = state_path(d)
+    if os.path.exists(p):
+        return json.load(open(p, encoding='utf-8'))
+    return {"date": d.isoformat(), "steps": {}}
+
+
+def save_state(d, st):
+    os.makedirs(process_dir(d), exist_ok=True)
+    json.dump(st, open(state_path(d), 'w', encoding='utf-8'),
+              ensure_ascii=False, indent=1)
+
+
+def mark_step(d, st, sid, status, evidence=""):
+    st["steps"][sid] = {
+        "status": status,              # done / skipped_with_evidence / failed
+        "evidence": evidence,
+        "at": datetime.datetime.now().isoformat(timespec='seconds'),
+    }
+    save_state(d, st)
+    # 同时落产物文件（产物即证据）
+    proc = process_dir(d)
+    os.makedirs(proc, exist_ok=True)
+    fn = f"step{STEP_IDS.index(sid):02d}_{sid}.json"
+    json.dump(st["steps"][sid], open(os.path.join(proc, fn), 'w', encoding='utf-8'),
+              ensure_ascii=False, indent=1)
+
+
+def run(cmd, desc):
+    """执行子命令；退出码非 0 → 抛异常（失败即停止）。"""
+    print(f"    $ {' '.join(str(c) for c in cmd)}")
+    r = subprocess.run([str(c) for c in cmd], capture_output=True)
+    out = (r.stdout or b'').decode('utf-8', errors='replace')
+    err = (r.stderr or b'').decode('utf-8', errors='replace')
+    if out.strip():
+        for line in out.strip().splitlines():
+            print("      " + line)
+    if r.returncode != 0:
+        if err.strip():
+            print("      [stderr] " + err.strip()[:800])
+        raise RuntimeError(f"{desc} 退出码 {r.returncode}")
+    return out
+
+
+# ── 判定下沉：要不要去重（代码算，不留模型裁量）──────────────────
+def needs_dedup(d):
+    """读昨日/今日 docx，判断是否存在「昨日已闭环但今日仍留」的行或空白行。
+
+    返回 (bool, evidence)。判不出来 → 抛异常（不许猜、不许滑过去）。
+    """
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    y = d - datetime.timedelta(days=1)
+    yp, tp = find_list(y), find_list(d)
+    if not tp:
+        raise RuntimeError("今日清单不存在，无法判定去重")
+    if not yp:
+        return False, f"昨日（{cn(y)}）无清单 → 无需去重（首日/断档）"
+
+    def rows(path):
+        doc = Document(path)
+        out = []
+        for ti, t in enumerate(doc.tables):
+            trs = t._tbl.findall(qn('w:tr'))
+            if not trs or len(trs[0].findall(qn('w:tc'))) != 6:
+                continue
+            for tr in trs[1:]:
+                tcs = tr.findall(qn('w:tc'))
+                txt = ''.join(x.text or '' for x in tr.iter(qn('w:t'))).strip()
+                has5 = len(tcs) >= 6 and len(tcs[5].findall('.//' + qn('w:drawing'))) > 0
+                out.append((txt, has5))
+        return out
+
+    y_rows = rows(yp)
+    t_rows = rows(tp)
+    if not t_rows:
+        raise RuntimeError("今日清单无 6 列明细行，无法判定")
+
+    # 昨日已闭环（col5 有图）的条目文本
+    closed = [t for t, h in y_rows if h]
+    # 今日仍以同样文本存在的（前缀匹配，忽略细节差异）
+    leftover = []
+    for txt, h in t_rows:
+        if not h:      # col5 无图 = 未闭环
+            for c in closed:
+                key = c[:24]
+                if key and key in txt:
+                    leftover.append(txt[:40])
+                    break
+    blank = sum(1 for txt, h in t_rows if not txt)
+    need = bool(leftover) or blank > 0
+    ev = (f"昨日已闭环 {len(closed)} 条；今日遗留 {len(leftover)} 条；"
+          f"今日空白行 {blank} 行")
+    return need, ev
+
+
+# ── 各步实现 ──────────────────────────────────────────────────────
+def do_preflight(d, args):
+    out = run([PY, os.path.join(SK_SELF, "scripts", "preflight.py"),
+               "--date", d.isoformat(), "--json"], "preflight")
+    data = json.loads(out[out.index('{'):])
+    blocks = [i for i in data["items"] if i["level"] == "BLOCK"]
+    if blocks:
+        for b in blocks:
+            print(f"    [BLOCK] {b['name']}: {b['detail']}")
+        raise RuntimeError(f"前置检查未通过（{len(blocks)} 项阻断）")
+    return f"通过（{len(data['items'])} 项）"
+
+
+def do_locate(d, args):
+    y = d - datetime.timedelta(days=1)
+    yp = find_list(y)
+    if not yp:
+        return f"skip: 昨日（{cn(y)}）无清单"
+    return f"昨日 = {os.path.basename(yp)}"
+
+
+def do_needs_dedup(d, args):
+    need, ev = needs_dedup(d)
+    return ("need=true; " if need else "need=false; ") + ev, need
+
+
+def do_dedup(d, args):
+    y = d - datetime.timedelta(days=1)
+    yp, tp = find_list(y), find_list(d)
+    script = os.path.join(SK_DEDUP, "scripts", "hazard_crossday_dedup.py")
+    if not os.path.exists(script):
+        raise RuntimeError(f"去重脚本缺失: {script}")
+    out = run([PY, script, "--yesterday", yp, "--today", tp],
+              "跨日去重")
+    return "去重完成（自动备份 + 页码回写）"
+
+
+def do_pics(d, args):
+    root = day_dir(d)
+    pics = None
+    for sub in ("隐患图片", "隐患问题"):
+        p = os.path.join(root, sub)
+        if os.path.isdir(p) and any(os.path.splitext(x)[1].lower() in
+                                    ('.jpg', '.jpeg', '.png')
+                                    for x in os.listdir(p)):
+            pics = p; break
+    if not pics:
+        return "skipped_with_evidence: 无隐患图片目录或目录为空"
+    wk = os.path.join(process_dir(d), "run")
+    doc = find_list(d)
+    script = os.path.join(SK_PICS, "scripts")
+    run([PY, os.path.join(script, "scan_pics.py"), doc,
+         "--pics-dir", pics, "--workdir", wk], "scan_pics")
+    run([PY, os.path.join(script, "match_verify.py"),
+         "--scan", os.path.join(wk, "_scan.json"), "--workdir", wk], "match_verify")
+    return f"scan/match 完成（图片源 {pics}）"
+
+
+def do_layout(d, args):
+    """排版规范化：核心动作 = 图片尺寸统一 6.0×5.0 cm。
+
+    优先使用本 skill 自包含的 unify_pics.py（无外部依赖）；
+    旧链路 layout_chain.py 仅在 unify_pics 缺失时降级调用。
+    """
+    doc = find_list(d)
+    uni = os.path.join(SK_SELF, "scripts", "unify_pics.py")
+    if os.path.exists(uni):
+        run([PY, uni, doc, "--write"], "图片尺寸统一")
+        # 复核：仍不符则报错，不静默通过
+        r = subprocess.run([PY, uni, doc], capture_output=True,
+                           text=True, encoding='utf-8')
+        if r.returncode != 0:
+            raise RuntimeError("图片尺寸统一后复核未通过:\n" + r.stdout)
+        return "排版完成（图片统一 6.0×5.0 cm）"
+    script = os.path.join(SK_LAYOUT, "layout_chain.py")
+    if not os.path.exists(script):
+        raise RuntimeError("unify_pics.py 与 layout_chain.py 均缺失")
+    run([PY, script, doc, "--date", cn(d)], "排版")
+    return "排版完成（降级链路 layout_chain）"
+
+
+def do_sectpr(d, args):
+    """清除段内 sectPr：根治空白页（2026-10-08 实测根因）。
+
+    段内 sectPr 是段落级分节符，即使 type=continuous 也会断节，
+    与紧随其后的 w:br type="page" 叠加即渲染空白页。
+    正确形态 = 文档内无任何段内 sectPr，只用分页符段（sections 恒为 1）。
+    """
+    doc = find_list(d)
+    script = os.path.join(SK_SELF, "scripts", "clean_sectpr.py")
+    if not os.path.exists(script):
+        raise RuntimeError(f"clean_sectpr.py 缺失: {script}")
+    out = run([PY, script, doc, "--write"], "清除段内sectPr")
+    # 回读复核：仍有余量即报错，不静默通过
+    r = subprocess.run([PY, script, doc], capture_output=True,
+                       text=True, encoding='utf-8')
+    if r.returncode != 0:
+        raise RuntimeError("段内 sectPr 清除后复核未通过:\n" + (r.stdout or ""))
+    return "段内 sectPr 已清零（空白页根治）"
+
+
+def do_stat(d, args):
+    doc = find_list(d)
+    script = os.path.join(SK_STAT, "scripts", "hazard_stat.py")
+    run([PY, script, doc, "--date", d.isoformat()], "统计")
+    p = os.path.join(process_dir(d), f"hazard_stat_{d.isoformat()}.json")
+    return f"统计落 {os.path.basename(p)}"
+
+
+def do_pagemark(d, args):
+    doc = find_list(d)
+    script = os.path.join(SK_SELF, "scripts", "page_mark.py")
+    run([PY, script, doc, "--date", cn(d), "--write"], "页数回写")
+    return "两个页数已回写（①标题段 ②页脚）"
+
+
+def do_cover(d, args):
+    y = d - datetime.timedelta(days=1)
+    doc, yp = find_list(d), find_list(y)
+    script = os.path.join(SK_FLOW, "scripts", "coversheet_build.py")
+    if not os.path.exists(script):
+        return "skipped_with_evidence: coversheet_build.py 缺失"
+    cmd = [PY, script, doc, "--write"]
+    if yp:
+        cmd += ["--yesterday", yp]
+    run(cmd, "封面回写")
+    return "封面数字已核对/回写"
+
+
+def do_report(d, args):
+    doc = find_list(d)
+    script = os.path.join(SK_REPORT, "scripts", "gen_report.py")
+    run([PY, script, doc, "--date", d.isoformat()], "汇报生成")
+    return f"汇报落 安全隐患汇报_{d.strftime('%Y%m%d')}.docx"
+
+
+def do_gate(d, args):
+    doc = find_list(d)
+    script = os.path.join(SK_SELF, "scripts", "gate_deliver.py")
+    out = run([PY, script, doc], "交付闸门")
+    return "闸门全绿，允许交付"
+
+
+IMPL = {
+    "preflight": do_preflight, "locate": do_locate,
+    "needs_dedup": do_needs_dedup, "dedup": do_dedup,
+    "pics": do_pics, "layout": do_layout, "sectpr": do_sectpr,
+    "stat": do_stat, "pagemark": do_pagemark, "cover": do_cover,
+    "report": do_report, "gate": do_gate,
+}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="安全隐患清单流水线 · 单一入口")
+    ap.add_argument("--date", required=True, help="YYYY-MM-DD")
+    ap.add_argument("--step", help="只跑指定步（可逗号分隔）")
+    ap.add_argument("--force", action="store_true", help="忽略已完成状态强制重跑")
+    ap.add_argument("--dry-run", action="store_true", help="只打印计划")
+    args = ap.parse_args()
+
+    try:
+        d = datetime.date.fromisoformat(args.date)
+    except ValueError:
+        print(f"[ERROR] --date 应为 YYYY-MM-DD，收到 {args.date}")
+        return 2
+
+    print("=" * 72)
+    print(f"安全隐患清单流水线 · 单一入口 · {cn(d)}")
+    print("=" * 72)
+    print(f"目录: {day_dir(d)}")
+    print("-" * 72)
+    for i, (sid, name, danger) in enumerate(STEPS):
+        flag = " [破坏性]" if danger else ""
+        print(f"  P{i:<2} {sid:<12} {name}{flag}")
+    print("-" * 72)
+
+    if args.dry_run:
+        print("（dry-run，未执行）")
+        return 0
+
+    st = load_state(d)
+    targets = [s.strip() for s in args.step.split(',')] if args.step else None
+    if targets:
+        bad = [t for t in targets if t not in STEP_IDS]
+        if bad:
+            print(f"[ERROR] 未知步骤: {bad}；可选: {STEP_IDS}")
+            return 2
+
+    failed = False
+    for sid, name, danger in STEPS:
+        if targets and sid not in targets:
+            continue
+        # 已完成且非强制 → 跳过（幂等）
+        prev = st["steps"].get(sid, {})
+        if prev.get("status") in ("done", "skipped_with_evidence") and not args.force:
+            print(f"\n[{sid}] {name} —— 已完成，跳过（--force 可重跑）")
+            continue
+
+        print(f"\n[{sid}] {name}")
+        print("-" * 72)
+        try:
+            res = IMPL[sid](d, args)
+        except Exception as e:
+            mark_step(d, st, sid, "failed", str(e))
+            print(f"  [FAIL] {e}")
+            failed = True
+            break
+
+        need_flag = None
+        evidence = res
+        if isinstance(res, tuple):
+            evidence, need_flag = res
+
+        if evidence.startswith("skipped_with_evidence"):
+            mark_step(d, st, sid, "skipped_with_evidence", evidence)
+            print(f"  [SKIP] {evidence}")
+        else:
+            mark_step(d, st, sid, "done", evidence)
+            print(f"  [DONE] {evidence}")
+            # 去重判定为 false → 标记 dedup 为 skip（留证据）
+            if sid == "needs_dedup" and need_flag is False:
+                mark_step(d, st, "dedup", "skipped_with_evidence",
+                          "needs_dedup=false: " + evidence)
+                print("  → dedup 标记为 skipped_with_evidence（无遗留可清理）")
+
+    print("\n" + "=" * 72)
+    if failed:
+        print("结论: 流程中断（见上方 FAIL）。修复后可 --step <步骤> --force 续跑。")
+        print(f"状态: {state_path(d)}")
+        return 1
+    print("结论: 全部完成。")
+    print(f"状态: {state_path(d)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

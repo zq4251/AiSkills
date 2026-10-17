@@ -22,6 +22,33 @@ def cell_text(c):
     return c.text.strip()
 
 
+# ── CK-015 items.json 契约校验（2026-10-17 关口前置；权威 = AISkills/_lib/check_items.py）──
+def _check_items_contract(docx_path, items_path):
+    """写入前校验 items.json（结构/时限/字数/动作词）。返回 0=通过，非 0=拒写。"""
+    try:
+        import check_items as _ci
+    except ImportError:
+        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import check_items as _ci
+    try:
+        ok, errors, warns, base = _ci.validate(items_path, docx_path)
+    except Exception as e:  # 基准日取不到 / 读档失败 → 一律拒写（不静默放行）
+        print(f'[fill] 契约校验无法执行，拒绝写入：{e}')
+        return 2
+    print(f'[fill] 契约校验 基准日={base.isoformat()} '
+          f'期望时限={_ci._bd.deadline_str(base)}前')
+    for w in warns:
+        print(f'  [WARN] {w}')
+    for e in errors:
+        print(f'  [FAIL] {e}')
+    if not ok:
+        print(f'[fill] 契约校验 FAIL（{len(errors)} 项），拒绝写入')
+        return 1
+    return 0
+
+
 def cell_has_image(c):
     return len(c._tc.findall('.//' + qn('w:drawing'))) > 0
 
@@ -187,6 +214,12 @@ def main():
     if not items:
         print('[fill] 无待填充条目，退出')
         return
+
+    # ★ 关口前置（2026-10-17）：items.json 契约校验，不过即拒写（原缺口① / CK-015）
+    _rc = _check_items_contract(src, items_path)
+    if _rc != 0:
+        print('[fill] 已中止：items.json 未通过契约校验，未写入任何内容')
+        sys.exit(_rc)
 
     doc = Document(src)
     blocks = get_building_blocks(doc)

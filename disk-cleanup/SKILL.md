@@ -126,6 +126,13 @@ powershell -ExecutionPolicy Bypass -File "<SKILL_DIR>/scripts/recycle.ps1" -Path
 | 重复文件（保留一份） | 视情况 | P2 | 用 scan.ps1 找，逐组确认后回收其余 |
 | 空文件夹 | 不定 | P2 | scan.ps1 找，确认后回收 |
 | `Documents\WeChat Files` / `Tencent Files` | 1–5 GB | P3 | **仅报告**；若用户坚持，逐条确认 + 备份 + 回收 |
+| 微信 4.x `Roaming\Tencent\xwechat\update` | 0.5–2 GB | P0 | 更新包残留，常被忽略的单项大户；**须先退出微信再回收** |
+| 微信 `xwechat\radium` / `xplugin` | 0.5–1.5 GB | P1 | 内置浏览器内核 + 插件资源，按需重下；须先退出微信 |
+| `<游戏名>\Player.log`（LocalLow 下单文件） | 30–400 MB | P1 | 单文件游戏日志，可直删，游戏会重建 |
+| Chromium 系 `extensions_crx_cache` / `component_crx_cache` / `optimization_guide_model_store` | 20–200 MB | P1 | 扩展包与 AI 模型缓存，自动重下（Chrome 的 `Default\Cache` 往往极小，别只盯它） |
+| `...\binaries\node\versions\.<ver>.deleting.<ts>` | 50–300 MB | P0 | Node/运行时升级中断的删除残留（`.deleting.` 命名），纯垃圾 |
+| 应用内嵌 venv（如 `<repo>\<skill>\scripts\venv`） | 0.1–1.5 GB | P2 | 可再生，但须先确认存在 requirements/安装脚本 |
+| `skills.backup` / `*.backup` 副本目录 | 0.1–1 GB | P2 | 主仓含 `.git` 时倾向可删，逐条确认 |
 
 ## Notes
 - Git Bash 下 `du` 可能无权限遍历系统目录 → 用 PowerShell `Get-ChildItem` 兜底。
@@ -138,3 +145,9 @@ powershell -ExecutionPolicy Bypass -File "<SKILL_DIR>/scripts/recycle.ps1" -Path
 - **SHFileOperationW 返回值不可靠**：返回 0x2/非零错误码时**可能已删除成功**（如 CrashDumps 报 0x2 但实际已删）→ **以"删除后路径是否存在"判断成功**，不能只看返回值。
 - **整目录删除遇占用文件返回 0x78（DE_ACCESSDENIEDSRC）**：目录内有被占用/损坏符号链接文件时整体中止 → 先查进程（`tasklist` 过滤应用名），或降级为逐项删除跳过锁定项。
 - **npm-cache/pnpm-cache 特例**：含数万小文件与损坏 `_npx` 符号链接，`os.walk` 会崩、逐项 SHFileOperationW 极慢 → 优先让用户关 node 后用官方命令 `npm cache clean --force` / `pnpm store prune`；或对纯缓存目录直接永久删除（不带 FOF_ALLOWUNDO，等效官方清理）。
+- **重解析点（Junction/Symlink）必须先排除（2026-10-06 实测，重要）**：本机 `C:\Users\张谦\.workbuddy\skills`、`DoubaoWork\skills`、`.codex\skills` **三者均为 JUNCTION** 指向唯一真实主仓 `C:\Users\张谦\AISkills`（内容指纹三方一致）。若扫描器跟随重解析点，同一份 461MB 会被统计 4 次，并诱导「重复文件清理」把主仓内容当冗余删掉 → **统计与清理前必须先做重解析点判定**：`bool(os.lstat(p).st_file_attributes & 0x400)`（`FILE_ATTRIBUTE_REPARSE_POINT`）。
+  ⚠️ **`DirEntry.is_dir(follow_symlinks=False)` 在本机实测不可靠**——对 junction 仍返回 True 并继续递归，不要用它过滤。判定 junction 目标可用 `cmd /c dir /al <父目录>` 看 `<JUNCTION>` 行。
+- **时间预算会低估体积（2026-10-06 实测）**：带 budget 的 `dir_size` 对大目录（`AppData\Local` 约 11.7 万文件、`Roaming\Tencent`）会被截断 → 实测 AppData 由 15.1GB 修正为 **16.2GB**、`Roaming\Tencent` 由 1.6GB 修正为 **2.8GB**。**权威统计须给 ≥600s/项预算；对关键结论目录无预算重测一遍再下数字。**
+- **常规 C 盘优化项可能全为零收益（2026-10-06 实测）**：本机无 `pagefile.sys`、无 `hiberfil.sys`（休眠已关）、无 `Windows.old`、无 DeliveryOptimization、`CrashDumps` 已空、`%TEMP%` 仅 16.8MB → **不要预设这些必然有收益，先测再报。**
+- **「用户文件夹内部瘦身」不在现成 GitHub 方案覆盖范围内**：GitHub 的 profile 类仓库（`waynevelliott/PoSH-CleanupUserProfileTempData`、`maxbakhub/winposh` → `RDS/CleanupUserProfile.ps1`、`Whaliin/WMI-DelUser`、`igoryokhin/Deletion-of-Former-Employees-User-Profiles`、`lukerebeirowebdev/Delete-Users-C-Drive`）**全部面向企业 RDS/域多 profile 场景**，用 `Remove-Item -Recurse -Force` 永久删除且不识别 Junction → **不套用**；只借鉴通用工具方法论（czkawka 分类学 / BleachBit Preview 干跑 / BCU 卸载残留 / WinDirStat 可视化）。
+- **报告天花板**：先算目标目录占盘比例再承诺效果。本机例：`C:\Users\张谦` 26.2GB，而 C:\Windows 32.6GB、ProgramData 11.1GB、Program Files(x86) 11.5GB → 用户目录仅占 C 盘已用量的约 29%，**清用户目录无法独立解决 C 盘紧张**，须在方案里显式声明并单列附加议题。

@@ -4,8 +4,13 @@
 安全隐患自动填表 · 扫描脚本（只读）
 识别 docx 中两类待填行：
   A. 隐患内容列有文字，但序号/整改要求列为空（常规）。
-  B. 隐患内容列为空，但 col3 隐患图片存在（水印图片，需 OCR/人工读取）。
+  B. 隐患内容列为空，但 col3 隐患图片存在 → **只提取图片字节供人工查看，
+     隐患描述一律标【待填】**。
 输出 JSON 供主 Agent 生成三段式内容。
+
+⚠ 2026-10-09 禁读图（唯一真源 = `监理日志日常流水线/§0启动契约.md` 判例表 C-23）：
+   场景 B **不再 OCR、不再多模态读图**。原 `ocr_image.py`（腾讯云 OCR）已删除，
+   图片提取能力由 `cell_image.py` 承接（只碰字节、不解析内容）。
 """
 import argparse
 import datetime
@@ -16,7 +21,22 @@ import re
 import sys
 from docx import Document
 from docx.oxml.ns import qn
-import ocr_image
+import cell_image
+
+# ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
+def _load_base_date():
+    try:
+        import base_date as _b
+        return _b
+    except ImportError:
+        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import base_date as _b
+        return _b
+
+
+_bd = _load_base_date()
 
 NS = {
     'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
@@ -55,11 +75,17 @@ def arabic_to_chinese(num_str: str) -> str:
     return CN_NUM[str(tens)] + '十' + (CN_NUM[str(ones)] if ones else '')
 
 
-def parse_date_from_filename(name: str) -> datetime.date:
-    m = re.search(r'(\d{1,2})\.(\d{1,2})', os.path.basename(name))
-    if m:
-        return datetime.date(2026, int(m.group(1)), int(m.group(2)))
-    return datetime.date.today()
+def parse_date_from_filename(name: str, doc=None) -> datetime.date:
+    """基准日（委托 `_lib/base_date.py` 唯一实现）。
+
+    优先级：文档表头日期 > 文件名 MM.DD > `BaseDateError`（**禁止静默回退今天**）。
+    2026-10-17 统一：原实现「文件名 → 今天」已废弃（手册 v2.0 缺口②）。
+    """
+    try:
+        return _bd.resolve_base_date(name, doc=doc)
+    except _bd.BaseDateError as e:
+        print(f'[scan] FAIL: {e}', file=sys.stderr)
+        sys.exit(2)
 
 
 def cell_text(c):
@@ -156,7 +182,7 @@ def main():
     args = ap.parse_args()
 
     src = os.path.abspath(args.docx)
-    # 中转目录：所有中间产物（pending.json / 提取的水印图）默认落入此处，源目录保持干净
+    # 中转目录：所有中间产物（pending.json / 场景B图片字节）默认落入此处，源目录保持干净
     if args.workdir:
         workdir = os.path.abspath(args.workdir)
     else:
@@ -165,14 +191,13 @@ def main():
     os.makedirs(workdir, exist_ok=True)
     out = args.out or os.path.join(workdir, os.path.basename(src) + '.pending.json')
 
-    file_date = parse_date_from_filename(src)
+    doc = Document(src)
+    file_date = parse_date_from_filename(src, doc=doc)
     if args.deadline:
         deadline = args.deadline
     else:
-        deadline_dt = file_date + datetime.timedelta(days=2)
-        deadline = deadline_dt.strftime('%Y.%m.%d')
+        deadline = _bd.deadline_str(file_date)   # 基准日 + 2（唯一实现）
 
-    doc = Document(src)
     blocks = get_building_blocks(doc)
 
     tables_info = []
@@ -274,69 +299,41 @@ def main():
                 pending.append(item)
                 pending_in_table.append(item)
 
-            # 判定待填行 B：col2 空，但 col3 隐患图片存在 → 尝试 OCR 水印
+            # 判定待填行 B：col2 空，但 col3 隐患图片存在
+            # ⚠ 2026-10-09 禁读图（§0启动契约.md C-23）：只提取图片字节供人工查看，
+            #   不再 OCR / 不再多模态读图，隐患描述一律标【待填】。
             elif not c2 and img_h:
                 next_seq += 1
                 item_id = f'T{bi}R{ri}'
 
-                # 提取图片并尝试 OCR
-                raw_ocr = ''
+                # 仅提取图片（不解析内容）
                 img_path = ''
-                is_wm = False
-                extracted = ''
-                ocr_avail = False
-                ocr_err = ''
-                res = ocr_image.extract_cell_image(doc, b['t'], ri, 3)
+                res = cell_image.extract_cell_image(doc, b['t'], ri, 3)
                 if res:
                     blob, ctype = res
-                    img_path = ocr_image.save_image(blob, ctype, workdir)
-                    raw_ocr, ocr_avail, ocr_err = ocr_image.try_tencentcloud_ocr(img_path)
-                    is_wm = ocr_image.is_watermark(raw_ocr)
-                    extracted = ocr_image.extract_hazard_line(raw_ocr)
+                    img_path = cell_image.save_image(blob, ctype, workdir)
 
-                raw_text = extracted or raw_ocr
-                floor, floor_source = extract_floor(raw_text, building)
-                cat = classify(raw_text)
-
-                # 水印楼栋与表头楼栋冲突校验
-                if raw_text:
-                    bldg_in_text = BLDG_TOKEN_RE.search(raw_text)
-                    if bldg_in_text:
-                        txt_bldg = bldg_in_text.group(0)
-                        if '号楼' in txt_bldg and txt_bldg.replace('号楼', '') not in building and building not in txt_bldg:
-                            warnings.append(f'{item_id} 水印/图片文字中的楼栋“{txt_bldg}”与表头“{building}”不一致，未改归属请人工核对')
-
-                if not ocr_avail:
-                    warnings.append(f'{item_id}（{building}）col2为空且含隐患图片，但 tencentcloud-ocr 未配置（{ocr_err}），已提取图片至 {img_path or "(无)"}，需 Agent/人工读取水印后生成内容')
-                elif not is_wm:
-                    warnings.append(f'{item_id}（{building}）col2为空且含隐患图片，OCR 未识别到有效水印隐患文本，需人工填写')
-                elif not extracted:
-                    warnings.append(f'{item_id}（{building}）识别到水印但未能提取“施工内容/隐患/问题”字段，需人工核对')
-                else:
-                    warnings.append(f'{item_id}（{building}）已从水印提取隐患描述：{extracted}')
-
-                if floor_source == 'none' and raw_text:
-                    warnings.append(f'{item_id}（{building}）未识别楼层，隐患部位已留空待人工核对')
+                warnings.append(
+                    f'{item_id}（{building}）col2 为空但含隐患图片；'
+                    f'已提取图片至 {img_path or "(无)"}，'
+                    f'隐患描述标【待填】供人工补（禁读图，见 §0 C-23）'
+                )
 
                 item = {
                     'id': item_id,
                     'table': bi,
                     'row': ri,
                     'building': building,
-                    'raw': raw_text,
-                    'ocr_text': raw_ocr,
+                    'raw': '',
                     'img_path': img_path,
-                    'is_watermark': is_wm,
-                    'extracted_hazard': extracted,
-                    'ocr_available': ocr_avail,
-                    'ocr_error': ocr_err,
-                    'floor': floor,
-                    'floor_source': floor_source,
+                    'floor': '',
+                    'floor_source': 'none',
                     'next_seq': next_seq,
                     'seq': next_seq,
-                    'category': cat,
+                    'category': '待定',
                     'img_hazard': img_h,
                     'img_after': img_a,
+                    '待填': ['隐患描述', '隐患部位', '整改要求'],
                 }
                 pending.append(item)
                 pending_in_table.append(item)

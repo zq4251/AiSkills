@@ -1,0 +1,266 @@
+{
+ "version": "1.0.0-2026.10",
+ "note": "安全隐患清单黄金模板签名。base_docx/sha1 = 基底文件指纹（preflight 第5项：被改动则阻断）；invariants = 结构契约（闸门与 page_mark 共用）",
+ "base_docx": "D:\\项目\\黄石二中\\监理日志\\2026年9月\\9月15日\\安全隐患巡查整改销项清单09.15.docx",
+ "sha1": "0eb843a6afd27bcef9ca4d5b570904b970c619a5",
+ "invariants": {
+  "cover_table0": {"rows": 15, "cols": 2, "first_row": "=项目名称 | 黄石二中新校区（一期）建设项目"},
+  "detail_cols": 6,
+  "header_fields": [
+   "序号",
+   "隐患部位",
+   "隐患内容",
+   "隐患图片",
+   "整改要求",
+   "整改后照片"
+  ],
+  "rows_per_page": 3,
+  "row_height_rule": "atLeast(val=0)，行高由图片 5.0cm 撑开",
+  "title_sep": "\u3000\u3000\u3000",
+  "title_template": "楼栋：{bldg}\u3000\u3000\u3000日期：{date_cn}\u3000\u3000\u3000第\u30001\u3000页 / 共\u3000N\u3000页",
+  "pic_w_cm": 6.0,
+  "pic_h_cm": 5.0,
+  "pic_tol": 0.12,
+  "footer_template": "第 1 页 / 共 M 页（M = 各块 ceil(行数/3) 之和）",
+  "detail_tblHeader": true,
+  "fixed_order": [
+   "3#",
+   "5#",
+   "8-1",
+   "8-2",
+   "8-3",
+   "8-4",
+   "8-5",
+   "6#",
+   "9#",
+   "室外",
+   "运动场",
+   "地下室"
+  ]
+ },
+ "samples": [
+  {
+   "file": "安全隐患巡查整改销项清单09.15.docx",
+   "tables": [
+    {
+     "index": 0,
+     "rows": 15,
+     "cols_header": 2,
+     "header_text": "=项目名称 | 黄石二中新校区（一期）建设项目"
+    },
+    {
+     "index": 1,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 2,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 3,
+     "rows": 8,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 4,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    }
+   ],
+   "title_samples": [
+    "楼栋：5#　　　日期：2026年9月15日",
+    "楼栋：8-1　　　日期：2026年9月15日",
+    "楼栋：8-4　　　日期：2026年9月15日",
+    "楼栋：8-5　　　日期：2026年9月15日"
+   ],
+   "tblHeader_first_row": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "pic_size_counts": {
+    "6.0x5.0": 13
+   },
+   "footer": {
+    "linked_to_prev": false,
+    "text": "第 1 页 / 共 6 页"
+   },
+   "detail_row_height": {
+    "val": "0",
+    "rule": "atLeast"
+   }
+  },
+  {
+   "file": "安全隐患巡查整改销项清单09.22.docx",
+   "tables": [
+    {
+     "index": 0,
+     "rows": 15,
+     "cols_header": 2,
+     "header_text": "=项目名称 | 黄石二中新校区（一期）建设项目"
+    },
+    {
+     "index": 1,
+     "rows": 8,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 2,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 3,
+     "rows": 3,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 4,
+     "rows": 5,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 5,
+     "rows": 4,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 6,
+     "rows": 3,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    }
+   ],
+   "title_samples": [
+    "楼栋：3#　　　日期：2026年9月22日",
+    "楼栋：5#　　　日期：2026年9月22日",
+    "楼栋：8-3　　　日期：2026年9月22日",
+    "楼栋：8-4　　　日期：2026年9月22日",
+    "楼栋：8-5　　　日期：2026年9月22日",
+    "楼栋：6#　　　日期：2026年9月22日"
+   ],
+   "tblHeader_first_row": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "pic_size_counts": {
+    "6.0x5.0": 27
+   },
+   "footer": {
+    "linked_to_prev": false,
+    "text": ""
+   },
+   "detail_row_height": {
+    "val": "0",
+    "rule": "atLeast"
+   }
+  },
+  {
+   "file": "安全隐患巡查整改销项清单09.01.docx",
+   "tables": [
+    {
+     "index": 0,
+     "rows": 15,
+     "cols_header": 2,
+     "header_text": "=项目名称 | 黄石二中新校区（一期）建设项目"
+    },
+    {
+     "index": 1,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 2,
+     "rows": 4,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 3,
+     "rows": 5,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 4,
+     "rows": 4,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 5,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 6,
+     "rows": 5,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 7,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    },
+    {
+     "index": 8,
+     "rows": 2,
+     "cols_header": 6,
+     "header_text": "序号 | 隐患部位 | 隐患内容 | 隐患图片 | 整改要求 | 整改后照片"
+    }
+   ],
+   "title_samples": [
+    "楼栋：3#　　　日期：2026年9月1日　　　",
+    "楼栋：5#　　　日期：2026年9月1日　　　",
+    "楼栋：8-1　　　日期：2026年9月1日　　　",
+    "楼栋：8-2　　　日期：2026年9月1日　　　",
+    "楼栋：8-3　　　日期：2026年9月1日　　　",
+    "楼栋：8-4　　　日期：2026年9月1日　　　"
+   ],
+   "tblHeader_first_row": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "pic_size_counts": {
+    "5.7x4.7": 25
+   },
+   "footer": {
+    "linked_to_prev": false,
+    "text": "第 1 页 / 共 10 页"
+   },
+   "detail_row_height": {
+    "val": "0",
+    "rule": "atLeast"
+   }
+  }
+ ]
+}

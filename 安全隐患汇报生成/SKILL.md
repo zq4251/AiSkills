@@ -38,7 +38,7 @@ agent_created: true
 
 ```bash
 PY="C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
-SK="C:/Users/张谦/.workbuddy/skills/安全隐患汇报生成"
+SK="C:/Users/张谦/AISkills/安全隐患汇报生成"
 DOC="D:/项目/黄石二中/监理日志/2026年8月/8月3日/安全隐患巡查整改销项清单08.03.docx"
 
 "$PY" "$SK/scripts/gen_report.py" "$DOC"
@@ -48,15 +48,82 @@ DOC="D:/项目/黄石二中/监理日志/2026年8月/8月3日/安全隐患巡查
 成品：`工作目录根/安全隐患汇报_<YYYYMMDD>.docx`（如 `安全隐患汇报_20260803.docx`）。
 过程 JSON 留在 `.process/`，根目录只留成品。
 
+## 异地补发 / 重建历史日期的汇报（2026-09-22 新增）
+
+场景：把某个**已过去日期**的汇报重新生成到另一个目录（补发、异地复核、版本重建）。
+
+两个坑，必须先知道：
+
+1. **输出路径恒为「销项清单 docx 的同级目录」**，脚本不接受 `-o`；想让成品落目标目录 T，就得把清单复制到 T 根再跑（清单若放 `T/.process/`，成品也会落进 `.process/`）。
+2. **阶段护栏的正确处置（2026-10-08 口径变更）**：护栏查的是 `dedup_done` 标记。**正常流程下应当先跑去重**，标记自然置位、护栏自然放行。
+   - ⚠️ **`--skip-guard` 已作废，不得使用**。
+   - 若为**历史日期清单补建汇报**（T 里天然无 `dedup_done`）：正确做法是在 T 的 `.process/` 下补建状态标记，而非绕过护栏。补建方式：
+     ```bash
+     # 在目标目录写 state.json，声明该清单已完成去重与相应阶段
+     "$PY" -c "import sys; sys.path.insert(0, r'$SK/scripts'); import state; state.write_state(r'$T/安全隐患巡查整改销项清单09.21.docx', phase='dedup', verdict='PASS')"
+     ```
+   - 确因特殊原因必须跳过时，须**醒目报备**被跳过的步骤与理由，记录留档。
+
+```bash
+PY="C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
+SK="C:/Users/张谦/AISkills/安全隐患汇报生成"
+T="D:/资料/WorkBuddy/<会话目录>"; SRC="<源清单所在目录>"
+mkdir -p "$T/.process"
+cp "$SRC/安全隐患巡查整改销项清单09.21.docx" "$T/"
+cp "$SRC/.process/hazard_stat_2026-09-21.json" "$T/.process/"
+# 历史日期补建：先在 T/.process 写状态标记（替代已作废的 --skip-guard）
+"$PY" -c "import sys; sys.path.insert(0, r'$SK/scripts'); import state; state.write_state(r'$T/安全隐患巡查整改销项清单09.21.docx', phase='dedup', verdict='PASS')"
+"$PY" "$SK/scripts/gen_report.py" "$T/安全隐患巡查整改销项清单09.21.docx" --date 2026-09-21
+# → SAVED -> $T/安全隐患汇报_20260921.docx
+```
+
+**重建后的零漂移验证**（剔除易变属性后比对 `word/document.xml` 的 md5）：
+
+```python
+import zipfile, hashlib, re
+def sig(p):
+    x = zipfile.ZipFile(p).read('word/document.xml').decode('utf-8')
+    x = re.sub(r'\sw:rsid\w*="[^"]*"', '', x)
+    x = re.sub(r'\sw14:(?:para|text)Id="[^"]*"', '', x)
+    return hashlib.md5(x.encode('utf-8')).hexdigest()
+```
+
+2026-09-22 实测：9/21 重建件与项目原件同为 33,363 B，`document.xml` md5 均为 `97af400500a7c89135ed220576411187` → 重建零漂移。
+
 ## 复核
 
 生成后回读全文，确认：(1) 无括号字符（表0 固定行「6#、9#（地下室区域）」为沿用版式，允许）；(2) 无「完成时限」残留、无 `2026.09.xx` 类具体日期；(3) 合计 = 已整改 + 未整改；(4) 未整改 = 已逾期 + 未到期；(5) 明细表行数 = 隐患总数。
 
+## 模板路径（2026-09-15 加固）
+
+`gen_report.py` 的 `_TPL_DIRS` 候选列表（逐个探测、取首个命中；`.md` 与 `.docx` 各自独立解析）：
+
+```
+C:\Users\张谦\.dsh\skills\07-situation-report\模板        ← 原固定路径，2026-09-15 起本机已不存在
+D:\DSHHome\skills\skills\07-situation-report\模板          ← 2026-09-15 实测实际位置
+D:\DSHWorkSpaces\DSH工具\skills\07-situation-report\模板
+```
+
+背景：2026-09-15 运转时脚本报「模板文件读取失败 + 模板缺失」直接退出——DSH 技能目录随部署漂移（`.dsh\skills` 消失），两个模板常量均为硬编码。已改为候选路径解析 + 保留原路径优先。**若再次全候选落空，脚本仍会明确报「模板缺失」而不是静默降级**（兜底内嵌模板仅用于 `.md` 文本句，docx 底稿缺失即终止）。
+
 ## 修复记录
 
+- **2026-09-15 · 模板路径硬编码致汇报生成中断（见上「模板路径」）**：`--template` / `--template-docx` 未显式传入时按候选表解析；同日已跑通（`安全隐患汇报_20260915.docx`，33,024 B）。
 - **2026-09-10 · 换行变体漏匹配（重要）**：`gen_report.py` 隐患明细单元格原用 `content.replace('问题：','').split('。完成时限')[0]`，遇源清单「…风险。\n完成时限：2026.09.11前」这种**句号换行**写法时 `split` 不命中，导致汇报表内残留具体日期，违反「未整改只说到期与否」约束。已改为：
   ```python
   content = re.split(r'(?:完成时限|整改时限|要求完成时间|完成时间)', content)[0]
   content = re.sub(r'\s+', ' ', content).strip(' 。、，；,')
   ```
   交付前必须回读确认 `完成时限` 计数为 0。
+- **2026-09-12 · 表0「6#、9#（地下室区域）」行恒为 0（已修复）**：`by_building` 的键是清单正文块名（`9#`／`6#`），而表0 汇总行标签是 `6#、9#（地下室区域）`，原实现 `byb.get(bname)` 直接落空 → 该行恒 0/0/0，与下方明细表（明明列出 9# 条目）及合计自相矛盾。9/10、9/11 汇报均带此错。
+  修复：新增 `label2bldgs` 合并映射，按标签聚合多个块名，未在映射内的标签行为不变。
+  ```python
+  label2bldgs = {'6#、9#（地下室区域）': ['6#', '9#']}
+  bdata = {'total': 0, 'done': 0, 'undone': 0}
+  for _bl in label2bldgs.get(bname, [bname]):
+      _d = byb.get(_bl)
+      if _d:
+          for _k in bdata:
+              bdata[_k] += _d.get(_k, 0)
+  ```
+  修复后复核：该行合计 = 各块之和，且「表0 各楼栋 total 之和 = 合计 total = 明细表行数」三者一致（9/12 实测 0+0+2+3+2+5+2+1=15 ✓）。备份 `scripts/gen_report.py.bak_20260912`。

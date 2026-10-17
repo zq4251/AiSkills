@@ -5,10 +5,11 @@
 关键：复制模板 -> 改编号 -> 清空主表格重建正文 -> (可选)嵌图 -> 保存 -> 校验
 Windows venv: C:\\Users\\张谦\\.workbuddy\\binaries\\python\\envs\\default\\Scripts\\python.exe
 """
-import shutil, os
+import shutil, os, copy
 from docx import Document
 from docx.shared import Inches, Pt, Cm
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.text.paragraph import Paragraph
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
@@ -84,10 +85,19 @@ def build_notice(src_template, out_path, new_no, old_no,
             if el.tag == qn('w:sectPr'): break
             el.getparent().remove(el)
         if images:
+            # 2026-09-15 内联固化: 含图时脚本自动补「下页附质量问题图片」提示行(宋体10.5pt)
+            # 此前脚本会把该行随注文段后的兄弟元素一并删掉, 需在调用方手工补插(SKILL.md 旧坑点),
+            # 现统一由脚本保证, 元素顺序: 主表格 → 注文段 → 提示行 → 分页符空段 → 图片表
+            tip_el = copy.deepcopy(note_p)
+            for _r in tip_el.findall(qn('w:r')):
+                tip_el.remove(_r)
+            note_p.addnext(tip_el)
+            tip_p = Paragraph(tip_el, doc._body)
+            set_font(tip_p.add_run("下页附质量问题图片"), size=Pt(10.5))
             p_el = OxmlElement('w:p')
             r = OxmlElement('w:r'); br = OxmlElement('w:br')
             br.set(qn('w:type'), 'page'); r.append(br); p_el.append(r)
-            note_p.addnext(p_el)
+            tip_el.addnext(p_el)
 
     # 清理顶部空段(标题"监 理 通 知 单"与"工程名称"之间的空段, 安全类模板027遗留):
     # 该空段占一行1.5倍行距, 长正文时会把注文挤出第一页 (实测A027删除后2页变回)

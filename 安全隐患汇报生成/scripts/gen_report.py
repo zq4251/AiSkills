@@ -23,10 +23,28 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# 每日汇报模板（2026-08-25 用户确认：固定本地路径，改模板即改此处文件）
-TEMPLATE_PATH = r'C:\Users\张谦\.dsh\skills\07-situation-report\模板\每日汇报模板_v1.md'
+# 模板目录候选（2026-09-15 加固）：DSH 技能目录随部署漂移
+# （原 `C:\Users\张谦\.dsh\skills\` 已不存在，实际位于 `D:\DSHHome\skills\skills\`）。
+# 逐个探测，取首个命中；两个模板文件各自独立解析（允许分处不同目录）。
+_TPL_DIRS = [
+    r'C:\Users\张谦\.dsh\skills\07-situation-report\模板',
+    r'D:\DSHHome\skills\skills\07-situation-report\模板',
+    r'D:\DSHWorkSpaces\DSH工具\skills\07-situation-report\模板',
+]
+
+
+def _resolve_tpl(fname):
+    for d in _TPL_DIRS:
+        p = os.path.join(d, fname)
+        if os.path.exists(p):
+            return p
+    return os.path.join(_TPL_DIRS[0], fname)
+
+
+# 每日汇报模板（2026-08-25 用户确认：改模板即改此处指向的文件）
+TEMPLATE_PATH = _resolve_tpl('每日汇报模板_v1.md')
 # 汇报 docx 底稿模板（2026-09-01 用户确认：以 9/1 手工排版版为准，含两张表样式/列宽/对齐）
-REPORT_TEMPLATE_DOCX = r'C:\Users\张谦\.dsh\skills\07-situation-report\模板\安全隐患汇报模板_v1.docx'
+REPORT_TEMPLATE_DOCX = _resolve_tpl('安全隐患汇报模板_v1.docx')
 
 # 兜底内嵌模板（模板文件缺失/损坏时使用，保证脚本不中断）
 FALLBACK_TEMPLATE = """{date}安全巡查汇报：
@@ -349,20 +367,35 @@ def main():
 
     # 3. 表0：楼栋汇总（8 固定楼栋 + 合计）
     t0 = doc.tables[0]
-    name2key = {
-        '3#': '3', '5#': '5', '8-1': '8-1', '8-2': '8-2', '8-3': '8-3',
-        '8-4': '8-4', '8-5': '8-5', '6#、9#（地下室区域）': '69',
-    }
+
+    # 2026-10-11 修复（缺陷 4b 治本）：原实现把「清单块名 / 汇总行标签」直接拿去查
+    # by_building，而两侧命名不一致导致多行恒为 0（与下方明细表自相矛盾）：
+    #   · 汇总行标签「8-1」  vs by_building 键「8-1#」      （缺 '#'）
+    #   · 汇总行标签「6#、9#（地下室区域）」 vs 键「6#、9#」（多修饰后缀）
+    # 原 2026-09-12 的补丁把「6#、9#（地下室区域）」拆成 ['6#','9#'] 去查，
+    # 但 by_building 用的是合并键「6#、9#」，两个单栋键均落空 → 该行仍恒为 0。
+    # 治本方案：一律按「归一化键」索引 —— 去 '#'、去「（地下室区域）」修饰后比对，
+    # 任一命名变体均可对齐；归一化后仍不同者视为不同楼栋，保持独立。
+    def _nk(s):
+        return (s or '').replace('#', '').replace('（地下室区域）', '').strip()
+
+    byb_norm = {}
+    for _k, _v in byb.items():
+        _n = _nk(_k)
+        if _n not in byb_norm:
+            byb_norm[_n] = {'total': 0, 'done': 0, 'undone': 0}
+        for _kk in byb_norm[_n]:
+            byb_norm[_n][_kk] += _v.get(_kk, 0)
+
     for ri in range(1, len(t0.rows)):
         cells = t0.rows[ri].cells
         bname = cells[0].text.strip()
-        key = name2key.get(bname)
-        if key is None:  # 合计行
+        if (not bname) or bname.startswith('合计'):  # 合计行
             set_cell_text(cells[1], str(total))
             set_cell_text(cells[2], str(done))
             set_cell_text(cells[3], str(undone))
             continue
-        bdata = byb.get(bname, {'total': 0, 'done': 0, 'undone': 0})
+        bdata = byb_norm.get(_nk(bname), {'total': 0, 'done': 0, 'undone': 0})
         set_cell_text(cells[1], str(bdata['total']))
         set_cell_text(cells[2], str(bdata['done']))
         set_cell_text(cells[3], str(bdata['undone']))

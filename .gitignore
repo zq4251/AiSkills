@@ -33,3 +33,6 @@ __pycache__/
 # WorkBuddy 迁移状态文件
 .model_invocation_to_override_migration.json
 .user_invocable_only_to_off_migration.json
+
+# Office 锁文件（~$xxx.xlsx / ~$xxx.docx）
+~$*

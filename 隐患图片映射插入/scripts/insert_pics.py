@@ -129,10 +129,70 @@ def clear_cell_content(cell):
         extra._p.getparent().remove(extra._p)
 
 
+def _is_header_row(tr):
+    """该行是否带表头标记 w:tblHeader。"""
+    trPr = tr.find(qn('w:trPr'))
+    return trPr is not None and trPr.find(qn('w:tblHeader')) is not None
+
+
+def header_fills(table):
+    """表头行(ri=0)的填充色集合，排除白/auto/none（用于识别表头底纹色）。"""
+    fills = set()
+    for tc in table.rows[0]._tr.findall(qn('w:tc')):
+        tcPr = tc.find(qn('w:tcPr'))
+        if tcPr is None:
+            continue
+        shd = tcPr.find(qn('w:shd'))
+        if shd is not None:
+            f = (shd.get(qn('w:fill')) or '').upper()
+            if f and f not in ('AUTO', 'FFFFFF', 'NONE'):
+                fills.add(f)
+    return fills
+
+
+def strip_header_artifacts(tr, head_fills=None):
+    """清除数据行上误继承的表头残留（2026-10-13 新增）。
+
+    根因：跨日去重把某块数据行删空后，该块只剩表头行 → clone_data_row 克隆到
+    表头 → 新数据行整行继承 ① tcPr/w:shd 表头填充色(如 1F4E79) ② trPr/w:tblHeader
+    重复表头标记 → 行底纹与表头同色无法阅读、跨页时该行被当作重复表头。
+
+    head_fills=None → 删除行内全部 shd（确认克隆自表头行时用）；
+    head_fills=集合 → 仅删除 fill ∈ 集合 的 shd（保守，保留自定义白底）。
+    无论何种模式，均移除 trPr/w:tblHeader。
+    返回 (删除的 shd 数, 是否移除 tblHeader)。
+    """
+    n = 0
+    for tc in tr.findall(qn('w:tc')):
+        tcPr = tc.find(qn('w:tcPr'))
+        if tcPr is None:
+            continue
+        shd = tcPr.find(qn('w:shd'))
+        if shd is not None:
+            f = (shd.get(qn('w:fill')) or '').upper()
+            if head_fills is None or f in head_fills:
+                tcPr.remove(shd)
+                n += 1
+    h = 0
+    trPr = tr.find(qn('w:trPr'))
+    if trPr is not None:
+        th = trPr.find(qn('w:tblHeader'))
+        if th is not None:
+            trPr.remove(th)
+            h = 1
+    return n, h
+
+
 def clone_data_row(table, src_row_idx):
-    """深拷贝指定数据行，插入到表格末尾。返回新行 tr 元素。"""
+    """深拷贝指定数据行，插入到表格末尾。返回新行 tr 元素。
+
+    若克隆源为「表头行」（该块已无数据行、只能克隆表头）→ 立即剥离新行
+    的表头残留（底纹 + tblHeader），避免数据行与表头同底色 / 被当重复表头。
+    """
     src_tr = table.rows[src_row_idx]._tr
     new_tr = copy.deepcopy(src_tr)
+    if _is_header_row(src_tr):
+        strip_header_artifacts(new_tr, head_fills=None)
     table._tbl.append(new_tr)
     return new_tr
 
@@ -254,29 +314,61 @@ def insert_new_block(doc, anchor_bldg, new_bldg, date_str):
     插入到固定顺序正确位置（new_bldg 的顺序槽位）。
     返回新块表格对象。
     """
-    # 1. 找克隆源：anchor_bldg 的块；找不到则取第一个明细块
-    src = None
-    for blk in doc.tables[1:]:
-        # 通过块名匹配：遍历段落找"楼栋：X"
-        pass
-    # 直接遍历段落找锚块
+    # 1. 找克隆源：优先 anchor_bldg 的块；若该块已被跨日去重删空（仅剩表头行），
+    #    改选「当前仍含数据行的最近块」（2026-10-14 修复：原硬编码 '8-1' 在 8-1 被删空时
+    #    克隆出只有表头的新表 → 下游 t.rows[1] 抛 IndexError）。
+    # 旧代码先做了两轮绕路遍历（一空循环 + 一次 break），此处合并为单次收集。
     body = doc.element.body
+    children = list(body)
+
+    def _tbl_after(idx):
+        for j in range(idx + 1, min(idx + 4, len(children))):
+            if children[j].tag == qn('w:tbl'):
+                return children[j]
+        return None
+
+    from docx.table import Table as _Tbl
+    blocks = []          # [(norm_name, para_el, tbl_el, n_rows)]
+    for i, el in enumerate(children):
+        if el.tag != qn('w:p'):
+            continue
+        from docx.text.paragraph import Paragraph
+        t = Paragraph(el, doc).text.strip()
+        if t.startswith('楼栋：'):
+            nm = re.search(r'楼栋：([^\s　]+)', t)
+            if not nm:
+                continue
+            tb = _tbl_after(i)
+            if tb is None:
+                continue
+            try:
+                n_rows = len(_Tbl(tb, doc).rows)
+            except Exception:
+                n_rows = 0
+            blocks.append((normalize_bldg_name(nm.group(1)), el, tb, n_rows))
+
     anchor_el = None
     anchor_tbl = None
-    for i, el in enumerate(list(body)):
-        if el.tag == qn('w:p'):
-            from docx.text.paragraph import Paragraph
-            p = Paragraph(el, doc)
-            t = p.text.strip()
-            if t.startswith('楼栋：'):
-                name = re.search(r'楼栋：([^\s　]+)', t)
-                if name and normalize_bldg_name(name.group(1)) == anchor_bldg:
-                    anchor_el = el
-                    for j in range(i + 1, min(i + 4, len(list(body)))):
-                        if list(body)[j].tag == qn('w:tbl'):
-                            anchor_tbl = list(body)[j]
-                            break
-                    break
+    # ① 目标锚块且含数据行
+    for nm, pel, tbl, n in blocks:
+        if nm == anchor_bldg and n >= 2:
+            anchor_el, anchor_tbl = pel, tbl
+            break
+    # ② 任一含数据行的块（就近取首个）
+    if anchor_tbl is None:
+        for nm, pel, tbl, n in blocks:
+            if n >= 2:
+                anchor_el, anchor_tbl = pel, tbl
+                print(f'[insert_new_block] 锚块 {anchor_bldg} 无数据行 → 改选含数据行的块 {nm}')
+                break
+    # ③ 全部被删空：仍用目标锚块（第 5 步会强制补齐 1 个干净数据行）
+    if anchor_tbl is None:
+        for nm, pel, tbl, n in blocks:
+            if nm == anchor_bldg:
+                anchor_el, anchor_tbl = pel, tbl
+                break
+    if anchor_tbl is None and blocks:
+        anchor_el, anchor_tbl = blocks[0][1], blocks[0][2]
     if anchor_tbl is None:
         # 兜底：取第一个明细表
         anchor_tbl = doc.tables[1]._tbl
@@ -330,7 +422,14 @@ def insert_new_block(doc, anchor_bldg, new_bldg, date_str):
     # 删除多余数据行，只留表头 + 第 1 个数据行
     while len(t.rows) > 2:
         t._tbl.remove(t.rows[-1]._tr)
+    # ★ 2026-10-14 修复：锚块数据行被跨日去重删空时，克隆源可能「仅剩表头行」→
+    #   必须强制补齐 1 个干净数据行，否则下游 t.rows[1] 抛 list index out of range。
+    if len(t.rows) < 2:
+        t._tbl.append(copy.deepcopy(t.rows[0]._tr))
+        print('[insert_new_block] 锚块仅剩表头行 → 已强制补齐 1 个干净数据行')
     if len(t.rows) >= 2:
+        # 表头残留清理：数据行不得继承表头底纹色 / tblHeader 重复表头标记（2026-10-13）
+        strip_header_artifacts(t.rows[1]._tr, head_fills=header_fills(t))
         for ci in range(6):
             if ci in (0,):
                 set_cell_text_simple(t.rows[1].cells[ci], '', center=True)
@@ -543,7 +642,7 @@ def main():
             skipped.append({'pic': pic, 'reason': 'no_block_found', 'msg': f'楼栋 {bldg} 无表'})
             continue
         try:
-            # 克隆最后一行
+            # 克隆最后一行；若该块已被跨日去重删空、仅剩表头行，clone_data_row 会自动剥离表头残留
             last_ri = len(target_tbl.rows) - 1
             clone_data_row(target_tbl, last_ri)
             new_ri = len(target_tbl.rows) - 1
@@ -599,6 +698,8 @@ def main():
                         date_str = m.group(1)
                         break
             try:
+                # anchor_bldg 仅作「优先克隆源」提示；若该块数据行被跨日去重删空，
+                # insert_new_block 会自动改选含数据行的块（2026-10-14 修复）
                 t = insert_new_block(doc, '8-1', bldg, date_str)
                 # 插入图片到第一个空数据行
                 row0 = t.rows[1]

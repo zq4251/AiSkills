@@ -221,7 +221,10 @@ def numbering_report(t):
         expected = 1
         ok = True
         for txt in paras[1:]:
-            if txt.startswith(("一、", "二、", "三、", "四、", "五、", "六、")):
+            # v9（2026-10-14）：R9 小节标题也是编号重置点
+            # ——「材料进场」独立从 1 起编（生成规则 #7），「安全巡查」无编号。
+            if txt.startswith(("一、", "二、", "三、", "四、", "五、", "六、")) or \
+               txt in ("现场巡视与验收", "材料进场", "安全巡查"):
                 expected = 1
                 continue
             m = re.match(r"^(\d+)、", txt)
@@ -245,6 +248,23 @@ def filename_report(t):
 STOPWORDS = {"存在", "问题", "不符合", "要求", "规范", "上述", "监理", "施工", "单位", "现场",
              "整改", "到位", "复查", "合格", "方可", "下道", "工序", "已经", "已要求", "已现场",
              "设计", "图纸", "检测", "过后", "进行", "完成", "发现", "指出", "楼", "宿舍"}
+
+# v8（2026-09-22）：套话正则拦截。判据只看命中数≥2 时，两日 R11 质量段共用的固定套话
+# （「质量方面」「今日现场质量巡查发现1项」「按规范要求」「经现场核查」等）会各算 1 命中，
+# 使「昨日问题今日完全未提及」被误判为「已延续闭环」。实测 9/22：内容实体词 4 个全部未命中，
+# 却靠 4 个套话凑够 hits≥2 → 假 ✓。故套话一律剔除，再判命中。
+BOILER_PATTERNS = [
+    r"质量方面", r"安全方面",
+    r"今日现场质量巡查发现\d*项", r"今日.*巡查发现\d*项",
+    r"按规范要求", r"经现场核查", r"现场核查",
+    r"不符合上述要求", r"符合上述要求", r"上述要求",
+    r"已要求施工单位", r"报监理复查确认",
+]
+
+
+def _is_boiler(tok):
+    """token 是否为纯套话（整词被某一套话模式覆盖）。"""
+    return any(re.fullmatch(p, tok) for p in BOILER_PATTERNS)
 
 
 def _prev_log_path(t, day_dir):
@@ -301,23 +321,34 @@ def quality_carryover_report(t, day_dir):
         if not fact:
             continue
         toks = [w for w in re.findall(r"[0-9A-Za-z#\-\u4e00-\u9fa5]{2,}", fact)
-                if w not in STOPWORDS and len(w) >= 2]
+                if w not in STOPWORDS and len(w) >= 2 and not _is_boiler(w)]
         toks.sort(key=len, reverse=True)
         hits = sum(1 for w in toks[:6] if w in today)
         brief = fact[:34] + ("…" if len(fact) > 34 else "")
-        if hits >= 2:
+        if not toks:
+            rep.append(f"  ({n}) ⚠ 无法比对（该段无实体词）：{brief}")
+        elif hits >= 2:
             rep.append(f"  ({n}) 已延续闭环 ✓ {brief}")
         else:
-            rep.append(f"  ({n}) ✗ 今日处理情况未提及，需补充闭环/延续表述：{brief}")
+            rep.append(f"  ({n}) ✗ 未检出延续表述（启发式检查，须人工核对昨日 R11 质量段）：{brief}")
     return rep
 
 def main(day_dir):
     input_path = os.path.join(day_dir, "input.md")
+    if not os.path.isfile(input_path):
+        print(f"[前置缺失] 当日目录无 input.md：{input_path}")
+        print("           复查依赖 input.md 做条目/图片对账；该目录可能为节假日简化流程或尚未初始化。")
+        print("           退出码 2 = 前置缺失（区别于 1 = 硬性项未过）。")
+        return 2
     sec_counts, in_pics = parse_input(input_path)
-    cands = sorted(glob.glob(os.path.join(day_dir, "*监理日报*.docx")), key=os.path.getmtime)
+    # v8（2026-09-20）：排除 Office/WPS 锁文件（~$ 前缀）与临时文件，避免被当成最新日报。
+    cands = sorted(
+        [p for p in glob.glob(os.path.join(day_dir, "*监理日报*.docx"))
+         if not os.path.basename(p).startswith("~$")],
+        key=os.path.getmtime)
     if not cands:
         print("未找到监理日报 docx")
-        return
+        return 2
     doc_path = cands[-1]
     doc = Document(doc_path)
     t = doc.tables[0]
@@ -342,12 +373,16 @@ def main(day_dir):
             continue
         else:
             merged[sec] = v
+    count_fail = []
     for sec, rows in SECTION_ROW.items():
         in_n = merged.get(sec, 0)
         if in_n == 0:
             continue
         out_n = sum(len(cell_paras(t.rows[ri].cells[0])) for ri in rows)
-        rep.append(f"  {sec}: 输入{in_n}条 → 输出{out_n}段 {'✓' if out_n >= in_n else '✗'}")
+        ok = out_n >= in_n
+        if not ok:
+            count_fail.append(sec)
+        rep.append(f"  {sec}: 输入{in_n}条 → 输出{out_n}段 {'✓' if ok else '✗'}")
 
     # 3 图片
     real = count_pics(doc)
@@ -361,22 +396,52 @@ def main(day_dir):
         pic_ok = real == len(dir_pics)
         rep.append(f"【图片】占位空，扫描统一目录{len(dir_pics)} → 实插{real} {'✓' if pic_ok else '✗'}")
     # 附件表结构
+    attach_fail = []
     if len(doc.tables) > 1:
         t1 = doc.tables[1]
-        expect_rows = (real + 1) // 2
-        rep.append(f"【附件表】行数 {len(t1.rows)}（应 {expect_rows}）{'✓' if len(t1.rows) == expect_rows else '✗'}")
+        if real == 0:
+            # 2026-09-12 对齐渲染脚本：0 图时 rebuild_attach_table 走 `if n == 0: return 0`
+            # 保护，刻意不动基底的模板行，故此处不做行数断言（仅陈述）。
+            rep.append(f"【附件表】0 图，基底模板行保留 {len(t1.rows)} 行（渲染脚本 n==0 保护，行数不校验）○")
+        else:
+            expect_rows = (real + 1) // 2
+            ok = len(t1.rows) == expect_rows
+            if not ok:
+                attach_fail.append(f"附件表行数 {len(t1.rows)}≠应{expect_rows}")
+            rep.append(f"【附件表】行数 {len(t1.rows)}（应 {expect_rows}）{'✓' if ok else '✗'}")
         dirty = 0
         for row in t1.rows:
             for c in row.cells:
                 for p in c.paragraphs:
                     if p.text.strip() and not p._p.findall('.//' + qn('a:blip')):
                         dirty += 1
+        if dirty:
+            attach_fail.append(f"附件表格内非图文本 {dirty} 处")
         rep.append(f"【附件表】格内非图文本 {dirty} 处 {'✓' if dirty == 0 else '✗'}")
 
     # 4 残留
+    # 【2026-10-08 补丁】原判据只查 "{{"（旧模板花括号占位），不查 "【待填】"。
+    # 但 SKILL.md 规则 0 铁律（L165）与 v10 唯一断点（L160）均规定：未命中条目
+    # 一律标【待填】、用户确认前不出正式件。实测 10/7 正式件正文含 3 处【待填】
+    # （R9 供货单位 / R11 质量方面 / R12 质量问题整改），旧脚本报「占位符 无 ✓」→ 漏检。
+    # 现同时扫描两种占位形态，并按 XML 级遍历避免合并单元格重复计数。
     all_text = "\n".join(p.text for tbl in doc.tables for row in tbl.rows for c in row.cells for p in c.paragraphs)
     has_ph = "{{" in all_text
-    rep.append(f"【残留】占位符 {'有 ✗' if has_ph else '无 ✓'}")
+    ph_items = []
+    for tbl in doc.tables:
+        for pnode in tbl._tbl.iter(qn('w:p')):
+            txt = "".join(n.text or "" for n in pnode.iter(qn('w:t')))
+            if "【待填】" in txt:
+                ph_items.append(txt.strip())
+    if has_ph or ph_items:
+        detail = f"，其中【待填】{len(ph_items)} 处" if ph_items else ""
+        rep.append(f"【残留】占位符 有 ✗{detail}")
+        for it in ph_items[:8]:
+            rep.append("   - " + it[:60])
+        if len(ph_items) > 8:
+            rep.append(f"   ... 其余 {len(ph_items) - 8} 处省略")
+    else:
+        rep.append("【残留】占位符 无 ✓")
 
     # 5 表头
     r1 = t.rows[1]
@@ -399,6 +464,7 @@ def main(day_dir):
 
     # 6 加粗规则：子标题加粗、正文不加粗
     rep.append("【加粗】")
+    bold_fail = []
     for ri, label in [(7, "施工进展"), (9, "监理工作"), (11, "存在问题"), (12, "整改"), (13, "进度")]:
         paras = cell_paras(t.rows[ri].cells[0])
         for pp in t.rows[ri].cells[0].paragraphs:
@@ -406,12 +472,43 @@ def main(day_dir):
             if not txt:
                 continue
             bold = any(r.bold for r in pp.runs if r.text.strip())
+            # v9（2026-10-14 用户裁定 · 问题1）：R9「二、监理工作情况」格内小节标题
+            # 「现场巡视与验收 / 材料进场 / 安全巡查」三者格式必须完全一致（含加粗）。
             is_sub = txt.startswith(("一、", "二、", "三、", "四、", "五、", "六、")) or \
-                     txt in ("施工进展情况（今日计划）", "现场巡视与验收", "存在问题", "整改情况：")
+                     txt in ("施工进展情况（今日计划）", "现场巡视与验收", "材料进场", "安全巡查",
+                             "存在问题", "整改情况：")
             ok = (bold == is_sub)
             if not ok:
+                bold_fail.append(f"R{ri} {'应粗未粗' if is_sub else '不应粗却粗'}: {txt[:25]}")
                 rep.append(f"  ✗ R{ri} {'应粗未粗' if is_sub else '不应粗却粗'}: {txt[:25]}")
-    rep.append("  加粗规则检查完成")
+    rep.append("  加粗规则检查完成" if not bold_fail else f"  ✗ 加粗违规 {len(bold_fail)} 处")
+
+    # 6.4 填入模式检查（2026-10-14 新增 · 用户口令「把填入模式加入到 skill 内」）
+    #     口径见 SKILL.md《填入模式（Fill-in Mode）》§5 判据：
+    #       ① R9「材料进场」每条必须以「…入场验收：」标签起句（旧自造简化句无此标签）
+    #       ② 每条须含本类目专属检验点关键词（查验产品合格证/核对…），不得压成笼统一句
+    #       ③ 条目首字为「N、」，编号连续（由 numbering_report 另查）
+    rep.append("【填入模式】材料进场条目（SKILL 填入模式 §5）")
+    fm = cell_paras(t.rows[9].cells[0])
+    if "材料进场" in fm and "安全巡查" in fm:
+        i0, i1 = fm.index("材料进场"), fm.index("安全巡查")
+        items = [x for x in fm[i0 + 1:i1] if x.strip()]
+        fm_fail = []
+        for it in items:
+            if "入场验收：" not in it:
+                fm_fail.append(f"缺「入场验收：」标签: {it[:30]}")
+            if not any(k in it for k in ("查验产品合格证", "核对物资规格型号", "核对材料批次",
+                                         "核对管材资质", "核对设备规格型号", "现场核对材料规格")):
+                fm_fail.append(f"缺专属检验点（疑似自造简化句）: {it[:30]}")
+        if fm_fail:
+            rep.append(f"  ✗ 共 {len(fm_fail)} 项：")
+            for x in fm_fail[:10]:
+                rep.append("   - " + x)
+        else:
+            rep.append(f"  {len(items)} 条：均含「入场验收：」标签 ＋ 专属检验点 ✓")
+    else:
+        rep.append("  （未找到材料进场区段，跳过）")
+        fm_fail = []
 
     # 6.5 整体排版风格检查（v3 新增：表述风格 + 版式风格）
     rep.append("【风格】整体排版风格检查")
@@ -426,23 +523,41 @@ def main(day_dir):
         rep.append("  子标题/进度句式/验收结论/材料结论/句号/空格/天气/人数 全部符合 ✓")
 
     # 7 编号连续（分段检查：子标题重置；无编号条目如安全巡查跳过）
-    rep.extend(numbering_report(t))
+    num_rep = numbering_report(t)
+    rep.extend(num_rep)
+    num_fail = [x for x in num_rep if "✗" in x]
 
     # 8 文件名引用（对外不暴露内部名）
-    rep.extend(filename_report(t))
+    fn_rep = filename_report(t)
+    rep.extend(fn_rep)
+    fn_fail = [x for x in fn_rep if "✗" in x]
 
-    # 10 质量问题闭环延续检查（软检查：昨日监理日志提出的质量问题是否在今日处理情况中形成闭环描写）
+    # 10 质量问题闭环延续检查（软检查：启发式，不阻断——昨日问题今日无进展属正常）
     rep.extend(quality_carryover_report(t, day_dir))
 
-    # 9 结论
+    # 9 结论 —— 硬性项汇总
+    # 【2026-10-08 修复】原逻辑 hard 只收 3 项（占位符/图片数/黄金版），
+    # 风格、数量、附件表、加粗、编号、文件名报 ✗ 却不入 hard，导致
+    # 「报 8 项错仍打『全部通过可交付』」的漏检（遗漏控制根因）。
+    # 现全部纳入 hard，并补 sys.exit 以向上游编排暴露失败。
     hard = []
-    if has_ph: hard.append("占位符残留")
+    if has_ph: hard.append("花括号占位符残留")
+    if ph_items: hard.append(f"【待填】占位 {len(ph_items)} 处")
     if not pic_ok: hard.append("图片数量不符")
     if not gold_ok: hard.append("格式与黄金版不一致")
+    if count_fail: hard.append(f"内容数量不足({len(count_fail)}节)")
+    if attach_fail: hard.append(f"附件表异常({len(attach_fail)}项)")
+    if bold_fail: hard.append(f"加粗违规({len(bold_fail)}处)")
+    if st: hard.append(f"风格不符({len(st)}项)")
+    if num_fail: hard.append(f"编号异常({len(num_fail)}处)")
+    if fn_fail: hard.append(f"文件名引用异常({len(fn_fail)}处)")
+    if fm_fail: hard.append(f"填入模式违规({len(fm_fail)}处)")
     rep.append("=" * 46)
-    rep.append(f"【结论】{'全部通过，可交付' if not hard else '硬性项未过：' + '、'.join(hard)}")
+    rep.append(f"【结论】{'全部通过，可交付' if not hard else '✗ 硬性项未过：' + '、'.join(hard)}")
     rep.append("=" * 46)
     print("\n".join(rep))
+    return 1 if hard else 0
+
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    sys.exit(main(sys.argv[1]))

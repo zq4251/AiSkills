@@ -14,6 +14,21 @@ import sys
 from docx import Document
 from docx.oxml.ns import qn
 
+# ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
+def _load_base_date():
+    try:
+        import base_date as _b
+        return _b
+    except ImportError:
+        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import base_date as _b
+        return _b
+
+
+_bd = _load_base_date()
+
 
 def cell_text(c):
     return c.text.strip()
@@ -28,18 +43,12 @@ def cell_has_image(c):
 # 此处独立推算，绝不信任 items.json / snapshot 中的 deadline（同源无法纠偏）。
 
 def parse_base_date(docx_path, doc):
-    """基准日(巡检日)：优先取文档表头 'YYYY年M月D日'(layout 后权威)，回退文件名 MM.DD，再回退今天。"""
-    for p in doc.paragraphs:
-        m = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', p.text)
-        if m:
-            try:
-                return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            except ValueError:
-                pass
-    m = re.search(r'(\d{1,2})\.(\d{1,2})', os.path.basename(docx_path))
-    if m:
-        return datetime.date(2026, int(m.group(1)), int(m.group(2)))
-    return datetime.date.today()
+    """基准日(巡检日) —— 委托 `_lib/base_date.py` 唯一实现。
+
+    优先级：文档表头日期 > 文件名 MM.DD > `BaseDateError`（**禁止静默回退今天**）。
+    2026-10-17 统一：原「表头 → 文件名 → 今天」的第三级静默回退已删除（手册 v2.0 缺口②）。
+    """
+    return _bd.resolve_base_date(docx_path, doc=doc)
 
 
 def extract_deadline(text):
@@ -218,14 +227,12 @@ def main():
     # 6. 新增行时限 = 基准日 + 2（独立推算，不信任 items.json / snapshot.deadline）
     #     —— 直击 2026-08-06 问题：当日新增被错写成 +1（08.07）漏网。
     # 2026-08-14 新增 --status：停工状态下校验「立即整改」，跳过 +2 断言。
-    if args.base_date:
-        try:
-            base_date = datetime.datetime.strptime(args.base_date, '%Y-%m-%d').date()
-        except ValueError:
-            base_date = parse_base_date(src, doc)
-    else:
-        base_date = parse_base_date(src, doc)
-    expected_deadline = (base_date + datetime.timedelta(days=2)).strftime('%Y.%m.%d')
+    try:
+        base_date = _bd.resolve_base_date(src, doc=doc, explicit=args.base_date)
+    except _bd.BaseDateError as e:
+        print(f'[verify] FAIL: {e}', file=sys.stderr)
+        sys.exit(2)
+    expected_deadline = _bd.deadline_str(base_date)
     for (bi, ri), it in item_map.items():
         if bi >= len(blocks):
             continue

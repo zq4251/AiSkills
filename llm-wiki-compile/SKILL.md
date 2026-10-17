@@ -1,6 +1,6 @@
 ---
 name: llm-wiki-compile
-version: 1.0.0
+version: 1.1.0
 description: LLM WIKI 知识库 Compile + Lint 工作流 — 将 raw/ 原始捕获编译为 wiki/ 结构化页面（含关系图谱连通：入链校验/MOC挂靠），并支持定期图谱体检（孤儿页/缺交叉引用/断链修复）。基于 Karpathy LLM Wiki 原版原则。
 author: 小铁
 agent_created: true
@@ -14,6 +14,11 @@ triggers:
   - wiki compile
   - lint
   - 图谱体检
+  - wiki lint
+  - 知识库体检
+  - 知识库审查
+  - 检查知识库
+  - 还有什么需要补充和更新
   - 整理图谱
   - 修孤儿页
   - graph lint
@@ -320,43 +325,86 @@ triggers:
 4. **缺页概念**：被多次提及但无独立页的重要概念 → 排期 ingest
 5. **数据缺口**：可用 web 搜索填补的空白 → 建议来源
 
+> ⚠️ **本库扩展 5 项**（原版没有，但本库 2026-09-18 体检实测踩到）：
+6. **同步冲突**：`*sync-conflict*` 副本（Syncthing 双机分叉）。**一旦命中 `index.md` / `log.md` → 停写**：冲突未清前进任何 ingest（其会 append log）只会再造一批冲突
+7. **编号撞号 / 命名漂移**：同目录内 `NNN` 重复；主题页缺 `NNN-` 连字符
+8. **索引计数漂移**：`index.md` 标称的总页面数 / 每类页数 与磁盘实际数不符
+9. **账本时效（停摆检测）**：查 `manifest.json` mtime + `tools/ingest.py stats`。**`pending=0` 且 mtime 陈旧 = 根本没扫，不是"干完了"**
+10. **前次 lint 建议追踪**：读上一份 `queries/` 体检报告，逐条核对它的 P0/P1 是否落地（本库已出现"建议列了 34 天未执行"）
+
 ### Lint 执行步骤
+
+0. **先跑账本时效预检**（第 9 项）与**同步冲突预检**（第 6 项）：停摆或冲突未清时，先向用户报告并**取得确认再动写操作**
 1. 扫描 `wiki/` 全部页面，统计每个页的**入链数**（被哪些页 `[[...]]` 指向）
 2. 列出入链数为 0 的孤儿页，逐个判断是补链（挂到相关 MOC/概念）还是删除
 3. 扫描 `## 关联` 区缺失 `所属 MOC` 的概念页（本库 MOC 扩展层要求），补反链 + 更新 MOC 本域清单
-4. 检查 index.md / log.md 与现状是否一致（页数列、领域归属）
+4. 检查 index.md / log.md 与现状是否一致（页数列、领域归属、编号撞号）
 5. 在 log.md 追加 `## [YYYY-MM-DD]` + `lint | ...` 条目，列出发现与处置
 6. （可选）建议用户下一步该追问什么、该找什么源
 
-### 诊断脚本（Python，运行时生成临时文件执行；路径动态解析，勿写死）
-> 扫描入链数 / 孤儿页（hub 页豁免）/ 缺 MOC 反链 / 活跃页断链。诊断先行，修复后重跑对比数字。
+> 🔴 **落盘铁律（Lint 报告自身不得成为孤儿）**：Lint 报告按 SCHEMA 惯例写入 `wiki/queries/`，这**本身就是在新建 wiki 页** → 必须同时给上一份体检报告（或任一 hub 页）补 1 条回链 `[[queries/<新报告名>]]`，否则 Lint 报告自己就成了孤儿页。
+> 🔴 **冲突未清时禁止写 log.md/index.md**：改为把待追加条目作为代码块写进报告末尾，标注"确认后追加"——别为了走完流程制造新冲突。
+
+### 诊断脚本 v2（Python，运行时生成临时文件执行；路径动态解析，勿写死）
+> 覆盖体检清单 1–10 项：入链数 / 孤儿页（hub 豁免）/ 缺 MOC 反链 / 活跃页断链 / 同步冲突 / 编号撞号 / index 计数漂移 / 账本时效。诊断先行，修复后重跑对比数字。
 
 ```python
-import os, re, glob
-VAULT = <解析后的 vault 路径> + "/wiki"   # 见下方「知识库路径」规则
-os.chdir(VAULT)
-files = set(p.replace("\\","/")[:-3] for p in glob.glob("**/*.md", recursive=True)
-            if "/.trash" not in p and os.path.basename(p) != "log.md")
-inlinks = {f:0 for f in files}
-broken, orphan, no_moc = [], [], []
+import os, re, glob, datetime
+V = <解析后的 vault 路径>        # 见下方「知识库路径」规则，不要写死
+W = V + "/wiki"
+def norm(p): return p.replace("\\", "/")
+def junk(p): return "/.trash" in norm(p) or "sync-conflict" in norm(p)
+
+# [9] 账本时效：pending=0 且 mtime 陈旧 = 根本没扫
+mf = V + "/manifest.json"
+if os.path.exists(mf):
+    print("[9] manifest 最后写入:", datetime.date.fromtimestamp(os.path.getmtime(mf)))
+
+os.chdir(W)
+files = {norm(p)[:-3] for p in glob.glob("**/*.md", recursive=True) if not junk(p)}
+inlinks = {f: 0 for f in files}
+broken, orphan = [], []
+
+# [1][2] 入链统计 / 断链（index·log 不作源；log 历史断链按 append-only 豁免——注意别拿 basename 去 match 带目录前缀的正则）
 for p in glob.glob("**/*.md", recursive=True):
-    if "/.trash" in p or os.path.basename(p) in ("index.md","log.md"): continue
-    base = p.replace("\\","/")[:-3]
-    for t in re.findall(r'\[\[([^\]|#]+)', open(p, encoding="utf-8").read()):
+    if junk(p) or os.path.basename(p) in ("index.md", "log.md"): continue
+    base = norm(p)[:-3]
+    for t in re.findall(r'\[\[([^\]|#]+)', open(p, encoding="utf-8", errors="ignore").read()):
         t = t.strip()
         if t in files and t != base: inlinks[t] += 1
-        elif t.startswith(("概念/","人物/","主题/","对比/")) and t not in files \
-             and os.path.basename(p) != "log.md":   # 历史断链容忍(append-only)
-            broken.append((p, t))
-# 孤儿：仅概念/人物/对比页；MOC/主题聚合页天然是出链 sink，豁免
+        elif t.startswith(("概念/", "人物/", "主题/", "对比/")) and t not in files:
+            broken.append((base, t))
+# 孤儿：仅概念/人物/对比页；主题/MOC 与 queries 是出链 sink，豁免
 for f, c in inlinks.items():
-    if c == 0 and (f.startswith("概念/") or f.startswith("人物/") or f.startswith("对比/")):
-        orphan.append(f)
-for p in glob.glob("概念/*.md"):
-    if not re.search(r'所属 MOC', open(p, encoding="utf-8").read()):
-        no_moc.append(p)
-print("总页:", len(files), "| 孤儿:", len(orphan), orphan,
-      "| 缺MOC反链:", len(no_moc), no_moc, "| 断链:", len(broken), broken)
+    if c == 0 and f.split("/")[0] in ("概念", "人物", "对比"): orphan.append(f)
+
+# [3] 缺 MOC 反链
+no_moc = [norm(p) for p in glob.glob("概念/*.md") if not junk(p)
+          and not re.search(r'所属 MOC', open(p, encoding="utf-8", errors="ignore").read())]
+
+# [6] 同步冲突：命中 index/log 时禁止再写
+conf = [norm(p)[len(V) + 1:] for p in glob.glob(V + "/**/*sync-conflict*", recursive=True)]
+
+# [7] 编号撞号
+dup = {}
+for f in files:
+    d, b = f.split("/")[0], os.path.basename(f)
+    m = re.match(r'(\d+)', b)
+    if m and d in ("概念", "主题", "人物", "对比"):
+        dup.setdefault("%s/%s" % (d, m.group(1)), []).append(f)
+dup = {k: v for k, v in dup.items() if len(v) > 1}
+
+# [8] index 计数漂移
+idx = open("index.md", encoding="utf-8", errors="ignore").read() if os.path.exists("index.md") else ""
+claim = re.search(r'总页面数[:：]\s*(\d+)', idx)
+real = len([f for f in files if f not in ("index", "log")])
+
+print("[1] 孤儿:", len(orphan), orphan)
+print("[2] 缺MOC反链:", len(no_moc), no_moc)
+print("[3] 断链:", len(broken), broken)
+print("[6] 同步冲突:", len(conf), conf)
+print("[7] 编号撞号:", dup)
+print("[8] index 标称:", claim.group(1) if claim else "未找到", "| 实际内容页:", real)
 ```
 
 ### MOC 枢纽页模板（Lint 新建/补全时套用）

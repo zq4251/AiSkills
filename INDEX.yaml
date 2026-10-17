@@ -1,0 +1,257 @@
+# =============================================================================
+# INDEX.yaml —— 安全隐患销项清单链 · 概念索引 + 代码索引
+# =============================================================================
+# 版本：1.0.0（2026-10-17 建立）
+# 治理依据：2026-10-17 用户裁定「执行」手册 v2.0 §17（索引层）
+# 性质：**数据文件，不是 skill**；由程序读、模型只读。不要做成 skill，不要手写语义。
+#
+# 用法（只读）：
+#   概念歧义 → 查 concepts.<概念>.authoritative（唯一候选，不存在挑错空间）
+#   卡在流程 → 查 stages[].script / gate / on_fail
+# 一致性自检：CK-018（见 检查点清单.xlsx BD-1）——全库 grep 不得在权威实现之外
+#             出现内联基准日解析 / date.today 回退。
+# =============================================================================
+
+meta:
+  version: 1.0.0
+  built: 2026-10-17
+  owner: 张谦（监理资料员岗）
+  scope: 黄石二中新校区（一期）《安全隐患巡查整改销项清单》业务链
+  repo_root: C:/Users/张谦/AISkills        # = .workbuddy/skills / DoubaoWork/skills（同一 Junction）
+  entry: 安全隐患清单流水线-10月版/scripts/run_hazard.py   # 唯一主入口（2026-10-13 治理 D1）
+  note: |
+    本文件描述「代码现状」。文档（SKILL.md）与代码不一致时，**以代码为准**并回改文档。
+    已知一处漂移见 stages 中 id=pics 的 drift 字段。
+
+# =============================================================================
+# 一、概念索引：声明权威实现，消除歧义
+# =============================================================================
+concepts:
+
+  基准日:
+    meaning: 巡检日（清单所对应的那一天），一切「完成时限/页码/封面统计」的时间原点
+    authoritative: _lib/base_date.py::resolve_base_date          # 2026-10-17 新建，唯一
+    rule: 显式 --date > 文档表头日期 > 文件名日期 > 报错退出（**禁止静默回退今天**）
+    deprecated:
+      - 安全隐患自动填表/scripts/scan.py::parse_date_from_filename   # 已改为委托（保留函数名）
+      - 安全隐患自动填表/scripts/verify.py::parse_base_date          # 已改为委托
+      - 隐患图片映射插入/scripts/fill_content.py main 内联           # 已改为委托
+      - 隐患图片映射插入/scripts/sync_cover.py::infer_base_date      # 已改为委托
+      - 隐患图片映射插入/scripts/scan_pics.py scan_template 内联     # 已改为委托
+      - hazard-rectification-stat/scripts/extract.py 内联           # 已改为委托
+    consumers: [scan.py, verify.py, fill_content.py, sync_cover.py, scan_pics.py, extract.py]
+
+  完成时限:
+    meaning: 当日新增隐患的整改期限
+    authoritative: _lib/base_date.py::deadline
+    rule: 基准日 + 2 天，**永不跳节假日**（status=停工 → 正文写「立即整改」）
+    format: YYYY.MM.DD + '前'（如 2026.10.18前）
+
+  闭环判定:
+    meaning: 某张「整改后照片」是否表明该隐患已闭环
+    authoritative: 隐患图片映射插入/scripts/scan_pics.py::_analyze_pic
+    rule: 文件名后缀 `_闭环` 为唯一真值，兼容历史 `_闭合`，**弃用 `_后`**
+    note: 纯文件名判定，**禁读图**（C-23）。`楼栋-N-闭环` 的 N = 昨日底稿项序（C-14）。
+
+  整改状态:
+    meaning: 某行是否已整改
+    authoritative: 隐患图片映射插入/scripts/review_pics.py
+    rule: col5（整改后照片）有图 = 已整改；无图 = 未整改
+
+  质量安全分流:
+    meaning: 区分「质量问题」（不属安全隐患清单）与「安全问题」
+    authoritative: 隐患图片映射插入/scripts/match_verify.py          # L0 拦截
+    wordlists:
+      - 隐患图片映射插入/keywords/quality_strong.txt   # 命中 → 禁止插入
+      - 隐患图片映射插入/keywords/quality_weak.txt     # 命中 → 降级待人工确认
+      - 隐患图片映射插入/keywords/safety.txt
+    consumers: [match_verify.py, check_keywords.py]
+
+  楼栋顺序:
+    meaning: 明细块在文档中的固定排列次序
+    authoritative: 隐患图片映射插入/scripts/insert_pics.py::BUILDING_ORDER
+    rule: 3# → 5# → 8-1 → 8-2 → 8-3 → 8-4 → 8-5 → 6# → 9# → 室外及其他区域
+    note: order_key 匹配必须**最长键优先**（否则 8-3# 命中子串 3#）
+
+  格式规范:
+    meaning: 清单 docx 的版式硬约束
+    authoritative: 安全隐患排版修改/layout_v3.py            # 常量与规则
+    normalize_entry: 安全隐患清单流水线-10月版/scripts/unify_pics.py   # 图片统一 6.0×5.0
+    rule_ref: 手册 7.2 节（A4 横向 / 数据行高 5.2cm exact / 表头 0.7cm / 宋体小四 col1·2·4 /
+              cantSplit + tblHeader / 列宽权重 [1.5,3.0,5.5,6.0,5.5,6.0]）
+    note: 图片实渲染 5.7×4.7cm（layout_v3 有内边距留白），9/4 后统一目标为 6.0×5.0±0.12
+
+  页数:
+    meaning: ①标题段「第1页/共N页」（N=ceil(块行数/3)，第1页恒为1）；②页脚「共M页」（M=Σ页数①）
+    authoritative: 安全隐患清单流水线-10月版/scripts/page_mark.py
+    rule: 页数② == Σ页数①（机器勾稽）
+
+  交付闸门:
+    meaning: 交付前的机器断言集合（A–K 共 12 项），全绿才放行
+    authoritative: 安全隐患清单流水线-10月版/scripts/gate_deliver.py
+    exit_codes: {0: 全绿放行, 1: 有 FAIL, 2: 用法错误}
+
+  检查点:
+    meaning: 「产出物该长什么样」的规范性判据集合（与「隐患知识库」严格分离）
+    authoritative: 检查点清单.xlsx
+    generator: _lib/gen_checklist.py      # 标识符从代码提取，语义人工给定
+    note: 层位 ∈ {模板, 校验, 语义, 人工}；一条检查点只能有一个家（手册 §4.3 铁律5）
+
+  隐患知识库:
+    meaning: 「世界上有哪些隐患」的领域知识（与「检查点」不同表）
+    authoritative: D:/项目/黄石二中/监理日志/隐患库/隐患知识库_v3.0.csv
+    consumers:
+      - 隐患知识库补全/scripts/match_fill.py::DEFAULT_KB
+      - 隐患图片映射插入/scripts/fill_content.py（MEASURES 九分类 + SPECIFIC_MAP）
+
+  items契约:
+    meaning: 模型产出的 items.json 在写入 docx 之前必须满足的断言
+    authoritative: _lib/check_items.py::validate            # CK-015，2026-10-17 新建
+    rule: 结构(table/row/seq/content/measure) + 时限(基准日+2，程序推算) + 字数(≤90/≤85)
+          + 动作词(须含分类具体动作词)
+    enforced_at:
+      - 安全隐患自动填表/scripts/fill.py（写入前调用；FAIL → exit 1，不写）
+
+# =============================================================================
+# 二、代码索引：阶段 → 入口脚本 → 闸门 → 失败动作
+# =============================================================================
+# 权威来源 = 安全隐患清单流水线-10月版/scripts/run_hazard.py::STEPS（12 步，代码唯一）
+# 调起：run_hazard.py --date YYYY-MM-DD [--step id] [--force] [--dry-run]
+stages:
+
+  - id: preflight
+    name: 开工前置检查
+    script: 安全隐患清单流水线-10月版/scripts/preflight.py
+    destructive: false
+    gate: 六项（目录/底稿/昨日/图片目录/模板签名/无 ~$ 锁）
+    on_fail: 退出码非 0，不开工
+    stop_for_human: false
+
+  - id: locate
+    name: 昨日清单定位
+    script: 安全隐患清单流水线-10月版/scripts/run_hazard.py::do_locate
+    destructive: false
+
+  - id: needs_dedup
+    name: 去重判定
+    script: 安全隐患清单流水线-10月版/scripts/run_hazard.py::do_needs_dedup
+    destructive: false
+    gate: needs_dedup() 返回 (bool, evidence)，**不由模型判断**
+    on_fail: 判不出 → 抛异常，流水线停在该步
+
+  - id: dedup
+    name: 跨日去重
+    script: hazard-crossday-dedup/scripts/hazard_crossday_dedup.py
+    destructive: true
+    phase_flag: dedup_done
+    stop_for_human: false
+    evidence: .process/step03_dedup_<date>.json
+
+  - id: pics
+    name: 图片映射插入（分阶段）
+    script: 隐患图片映射插入/scripts/scan_pics.py, match_verify.py
+    destructive: true
+    gate: L0 词表 + L1 楼栋 / L2 楼层 / L3 关键字
+    on_fail: 进 _待补全.json
+    stop_for_human: true                # ★ 主要的人工出口
+    drift: |
+      **已知漂移（2026-10-17 实测）**：SKILL.md §9 称 pics 步调用
+      scan_pics / match_verify / insert_pics / fill_content 四者，
+      但代码 do_pics() 目前**只调用 scan_pics + match_verify**，
+      未调用 insert_pics / fill_content。即当前链在 match 之后停住，
+      插图与内容补全实际由外部（人工/模型）另行调起。
+      → 处置方向二选一：① 把 insert+fill 接回 do_pics；② 回改 SKILL.md §9 描述。
+      未定前，INDEX 以代码为准（insert/fill 不属 pics 步）。
+
+  - id: gen_items
+    name: 模型生成 items.json（半成品填空场景 A）
+    script: "(模型生成；提示词 reference/prompt.md)"
+    stop_for_human: true
+    gate: _lib/check_items.py             # ★ CK-015，已建（2026-10-17）
+    on_fail: 拒绝进入 fill（exit 1）
+
+  - id: insert
+    name: 隐患图片插入（col3 新行 / col5 整改图）
+    script: 隐患图片映射插入/scripts/insert_pics.py
+    destructive: true
+    gate: 非破坏式插图（已有图跳过）
+    note: append 阶段 `--pending` 须传空数组文件，否则重复新增行（见 SKILL.md 已知坑位2）
+
+  - id: fill
+    name: 内容补全（三段式）
+    script: 隐患图片映射插入/scripts/fill_content.py   # 规则生成，非模型
+    destructive: true
+    phase_flag: fill_done
+    gate: check_measure_valid（措施须含分类动作词）
+
+  - id: layout
+    name: 排版规范化
+    script: 安全隐患清单流水线-10月版/scripts/unify_pics.py
+    fallback: 安全隐患排版修改/layout_chain.py（仅降级）
+    destructive: true
+    phase_flag: layout_done
+
+  - id: sectpr
+    name: 清除段内 sectPr（空白页根治）
+    script: 安全隐患清单流水线-10月版/scripts/clean_sectpr.py
+    destructive: true
+    gate: 回读复核，余量必须为 0
+    on_fail: 抛异常，不静默通过
+
+  - id: stat
+    name: 统计 JSON
+    script: hazard-rectification-stat/scripts/hazard_stat.py
+    destructive: false
+    phase_flag: stats_done
+    evidence: .process/hazard_stat_<date>.json
+
+  - id: pagemark
+    name: 两个页数回写
+    script: 安全隐患清单流水线-10月版/scripts/page_mark.py
+    destructive: true
+    gate: 页数② == Σ页数①
+
+  - id: cover
+    name: 封面核对/回写
+    script: 监理日志日常流水线/scripts/coversheet_build.py   # run_hazard do_cover 调用
+    alt_impl: 隐患图片映射插入/scripts/sync_cover.py
+    destructive: true
+    phase_flag: cover_done
+
+  - id: report
+    name: 三版汇报
+    script: 安全隐患汇报生成/scripts/gen_report.py
+    destructive: false
+    phase_flag: report_done
+
+  - id: gate
+    name: 交付闸门
+    script: 安全隐患清单流水线-10月版/scripts/gate_deliver.py
+    destructive: false
+    gate: A–K 共 12 项全绿
+    on_fail: 只出草稿，禁止交付（退出码 1）
+    requires_before: 传 --before 排版前快照（A 项图片零丢失比对）
+
+  # ── 链外（按需调用，不进 STEPS） ──
+  - id: seqcheck
+    name: 序号体检（可选）
+    script: 隐患图片映射插入/scripts/run_pipeline.py --phase seqcheck
+    note: ⚠ run_pipeline.py 全阶段一遍跑会产生重复新增行，**禁止直接跑**，只可单阶段
+
+  - id: crossday_track
+    name: 隐患跨日闭合追踪（专项，D5 支）
+    script: 隐患跨日闭合追踪/scripts/*
+    in_chain: false
+
+# =============================================================================
+# 三、自检
+# =============================================================================
+self_checks:
+  - id: CK-018
+    name: 索引声明的权威实现被绕过
+    when: preflight
+    judge: 全库 grep，base_date.py 之外不得出现 date.today() 基准日回退 / 内联 +2 计算
+    on_fail: FAIL，列出违规文件与行号
+    status: ✅ 基线已建立（2026-10-17）——六个消费方（scan/verify/fill_content/sync_cover/
+            scan_pics/extract）已全部改为委托 base_date.py，实测其内 `date.today()`
+            代码清零（仅剩 1 处注释提及）；扫描器尚待固化为可执行脚本。

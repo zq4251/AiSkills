@@ -24,8 +24,29 @@ PH_LOC = {
 def weekday_cn(dt):
     return "一二三四五六日"[dt.weekday()]
 
+# v9（2026-10-14 用户裁定 · 问题1）：小节标题白名单。
+# 「二、监理工作情况」格内三个小节标题必须与首段「现场巡视与验收」格式完全一致（含加粗）。
+# 此前仅「一、～六、」开头的行保留加粗，而「材料进场」「安全巡查」不带序号 → 被去粗规则误伤，
+# 呈非加粗，与「现场巡视与验收」不一致（2026-10-14 用户手工在 WPS 加粗后报出）。
+SUBHEAD = ('现场巡视与验收', '材料进场', '安全巡查')
+
+def _ensure_bold(rpr):
+    """在 rPr 中确保 w:b / w:bCs 存在（按 schema 顺序插在 w:rFonts 之后）。
+    v9：小节标题必须与首段「现场巡视与验收」同为加粗，不依赖原型段是否恰好带粗。"""
+    if rpr is None:
+        return
+    anchor = rpr.find(qn('w:rFonts'))
+    for tag in ('w:b', 'w:bCs'):
+        if rpr.find(qn(tag)) is None:
+            el = rpr.makeelement(qn(tag), {})
+            if anchor is not None:
+                anchor.addnext(el)
+            else:
+                rpr.insert(0, el)
+
 def set_cell_multiline(cell, text):
-    """多段写入：首段保留原格式；后续段复制 rPr 但移除加粗，子标题(一、二、三...)保留加粗。"""
+    """多段写入：首段保留原格式；后续段复制 rPr 但移除加粗。
+    例外（保留加粗）：① 一级标题行（一、二、…六、）；② 小节标题白名单 SUBHEAD。"""
     lines = [l.rstrip() for l in text.split("\n")]
     lines = [l for l in lines if l.strip()] or [""]
     paras = cell.paragraphs
@@ -41,15 +62,23 @@ def set_cell_multiline(cell, text):
             r._r.getparent().remove(r._r)
     else:
         p0.add_run(lines[0])
+    # v9：首段若本身是小节标题，强制加粗（锚定基准段格式）
+    if lines[0].strip() in SUBHEAD:
+        _ensure_bold(rpr)
     for line in lines[1:]:
         p = cell.add_paragraph()
         run = p.add_run(line)
         if rpr is not None:
             new_rpr = copy.deepcopy(rpr)
-            if not line.startswith(('一、', '二、', '三、', '四、', '五、', '六、')):
+            # v9：小节标题直接用首段 rPr（保证与「现场巡视与验收」逐字节同格式）
+            keep_bold = (line.startswith(('一、', '二、', '三、', '四、', '五、', '六、'))
+                         or line.strip() in SUBHEAD)
+            if not keep_bold:
                 for tag in ('w:b', 'w:bCs'):
                     for b in new_rpr.findall(qn(tag)):
                         new_rpr.remove(b)
+            else:
+                _ensure_bold(new_rpr)
             old = run._r.find(qn('w:rPr'))
             if old is not None:
                 run._r.remove(old)
@@ -74,6 +103,8 @@ def add_pic_to_cell(cell, img_path, max_w_cm=8.0):
 def rebuild_attach_table(img_t, pics, img_dir):
     """附件表重建：行数=ceil(n/2) 2列；删全部行→克隆模板行重建→插图→清理空格。"""
     n = len(pics)
+    if n == 0:
+        return 0  # 无图时不动表：防止删光模板行导致后续补图永远 return 0（2026-09-11 实战缺陷）
     need_rows = (n + 1) // 2
     template_tr = img_t.rows[0]._tr if len(img_t.rows) > 0 else None
     for row in list(img_t.rows):
@@ -104,7 +135,7 @@ def rebuild_attach_table(img_t, pics, img_dir):
         clean_cell_keep_images(c)
     return inserted
 
-def main(day_dir, base_docx):
+def main(day_dir, base_docx, out_override=None):
     json_path = os.path.join(day_dir, ".process", "生成内容.json")
     if not os.path.exists(json_path):
         print(f"未找到 {json_path}，请先确认 Agent 已生成内容并写入 .process/")
@@ -120,6 +151,9 @@ def main(day_dir, base_docx):
     else:
         out_name = f"{date_str}监理日报.docx"
     out_path = os.path.join(day_dir, out_name)
+    # v8（2026-09-20）：可选第 3 参指定输出路径（成品被 WPS 占用时另存不覆盖）。
+    if out_override:
+        out_path = out_override
 
     # 星期兜底
     if not data.get("星期"):
@@ -158,4 +192,4 @@ def main(day_dir, base_docx):
     print(f"插图: {inserted}/{len(pics)}")
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)

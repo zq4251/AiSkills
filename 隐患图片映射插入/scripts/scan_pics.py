@@ -22,50 +22,53 @@ import hashlib
 import json
 import os
 import re
+import sys
 
 from docx import Document
 from docx.oxml.ns import qn
 
-# ---------------------------------------------------------------------------
-# 楼栋归一化
-# ---------------------------------------------------------------------------
-# 固定顺序（与封面表0 行序一致，用户 2026-08-12 确认）
-BUILDING_ORDER = [
-    '3#', '5#',
-    '8-1', '8-2', '8-3', '8-4', '8-5',
-    '6#', '9#',
-    '室外及其他区域',
-]
+# 兄弟模块导入必须显式注入脚本目录：
+# 本脚本历史上以 `python -P` 调用（-P 会剥离脚本目录 → 兄弟模块不可见）。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# 别名 → 归一化楼栋
-BLDG_ALIAS = {
-    '3#楼': '3#', '3号楼': '3#', '3#': '3#', '3': '3#',
-    '5#楼': '5#', '5号楼': '5#', '5#': '5#', '5': '5#',
-    '8-1号楼': '8-1', '8-1#楼': '8-1', '8-1#': '8-1', '8-1': '8-1',
-    '8-2号楼': '8-2', '8-2#楼': '8-2', '8-2#': '8-2', '8-2': '8-2',
-    '8-3号楼': '8-3', '8-3#楼': '8-3', '8-3#': '8-3', '8-3': '8-3',
-    '8-4号楼': '8-4', '8-4#楼': '8-4', '8-4#': '8-4', '8-4': '8-4',
-    '8-5号楼': '8-5', '8-5#楼': '8-5', '8-5#': '8-5', '8-5': '8-5',
-    '6#楼': '6#', '6号楼': '6#', '6#': '6#', '6': '6#',
-    '9#楼': '9#', '9号楼': '9#', '9#': '9#', '9': '9#',
-    '运动场': '室外及其他区域', '室外': '室外及其他区域',
-    '室外及其他区域': '室外及其他区域', '其他': '室外及其他区域',
-    '室外区域': '室外及其他区域',
-}
+# ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
+def _load_base_date():
+    try:
+        import base_date as _b
+        return _b
+    except ImportError:
+        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import base_date as _b
+        return _b
 
-# 楼栋 token 正则（用于从文件名/文本中识别楼栋）
-# 要求楼栋核心后必须紧跟 # / 号楼 / 号 / 楼 / 栋 之一（或 8-x 的 - 分隔），避免"六层"的"六"被误判
-# 覆盖：阿拉伯数字（3/5/6/9、8-1~8-5）与中文数字（五/六/九、八-一 等）
-CN_DIGIT = '一二三四五六七八九'
-BLDG_TOKEN_RE = re.compile(
-    rf'8\s*[-－]\s*[{CN_DIGIT}1-5]\s*(?:[#＃]|号楼|号|楼|栋)?|'
-    rf'[{CN_DIGIT}3-9]\s*(?:[#＃]|号楼|号|楼|栋)|'
-    r'运动场|室外'
+
+_bd = _load_base_date()
+
+# ---------------------------------------------------------------------------
+# 楼栋归一化 —— **单一真源：bldg_normalize.py**（2026-10-09 D1）
+# ---------------------------------------------------------------------------
+# 旧版此处内联了 BLDG_ALIAS / BLDG_TOKEN_RE / normalize_building /
+# extract_building_from_text 一份，与上游 `微信隐患图片清洗` 的口径不一致
+# （上游产出 `八-一号楼` / `8－1` 等形态时下游读不出楼栋 → 图片白等人工）。
+# 现统一从 bldg_normalize 导入；本文件**不再保留任何归一化实现**。
+# 禁读图（唯一真源 = `监理日志日常流水线/§0启动契约.md` 判例 C-23）：纯文字归一。
+from bldg_normalize import (  # noqa: E402
+    BLDG_ALIAS, normalize_building, strip_building_tokens,
+    extract_building, hint_for_filename, is_region_only,
+    LEGAL_ENUM, COVER_ORDER, EXTERNAL_MAP, REGION_ONLY,
 )
 
-# 中文数字楼栋别名补充（"五号楼"→5#、"八-二"→8-2）
-CN_TO_ARABIC = {'一': '1', '二': '2', '三': '3', '四': '4', '五': '5',
-                '六': '6', '七': '7', '八': '8', '九': '9'}
+
+def extract_building_from_text(text: str):
+    """向后兼容包装（旧签名返回 2 元组；notes 见 `bldg_normalize.extract_building`）。"""
+    first, tokens, _notes = extract_building(text)
+    return first, tokens
+
+
+# 封面行序（旧名保留，供外部引用）
+BUILDING_ORDER = COVER_ORDER
 
 # 楼层匹配：支持中文/阿拉伯数字 + 层/F/楼层，支持负/地下
 FLOOR_RE = re.compile(r'(负|地下|地下一)?([一二三四五六七八九十百千万]{1,5}|\d{1,2})\s*(层|F|楼层)')
@@ -96,51 +99,6 @@ def arabic_to_chinese(num_str: str) -> str:
     return CN_NUM[str(tens)] + '十' + (CN_NUM[str(ones)] if ones else '')
 
 
-def normalize_building(raw: str) -> str:
-    """别名 → 归一化楼栋；失败返回 ''。支持中文数字（五号楼→5#）。"""
-    if not raw:
-        return ''
-    key = raw.strip()
-    # 中文数字转阿拉伯（仅当 key 中无阿拉伯数字时，避免 8-1 被误转）
-    if not re.search(r'\d', key):
-        converted = key
-        for cn, ar in CN_TO_ARABIC.items():
-            converted = converted.replace(cn, ar)
-        if converted != key:
-            key = converted
-    # 直接命中
-    if key in BLDG_ALIAS:
-        return BLDG_ALIAS[key]
-    # 尝试规范化：去空格/去"号楼"/"#楼"等后缀再查
-    candidates = [key]
-    for c in list(candidates):
-        for suf in ['号楼', '#楼', '#', '号', '楼', '栋', ' ']:
-            if c.endswith(suf) and c[:-len(suf)]:
-                candidates.append(c[:-len(suf)])
-    for c in candidates:
-        if c in BLDG_ALIAS:
-            return BLDG_ALIAS[c]
-    return ''
-
-
-def extract_building_from_text(text: str) -> str:
-    """从文本中提取所有楼栋 token 并归一化，返回 (首个归一化楼栋, token列表)。"""
-    tokens = BLDG_TOKEN_RE.findall(text)
-    if not tokens:
-        return '', []
-    normalized = []
-    for tok in tokens:
-        n = normalize_building(tok)
-        if n:
-            normalized.append(n)
-    # 去重保序
-    seen = []
-    for n in normalized:
-        if n not in seen:
-            seen.append(n)
-    return (seen[0] if seen else ''), seen
-
-
 def extract_floor(raw: str) -> str:
     """从文本提取楼层，返回 'X层' / '地下室' / '屋面' 等；未识别返回 ''。
     优先级：显式楼层 > 特殊位置（外架/屋面/地下室等仅作无楼层时兜底）。"""
@@ -160,7 +118,8 @@ def extract_kw(raw: str) -> str:
     """提取问题关键字（取原始文本去掉楼栋/楼层后的第一段有效描述，最长 20 字）。"""
     text = raw
     # 先删完整楼栋表达式（含后缀），再删楼层，最后清杂质
-    text = BLDG_TOKEN_RE.sub(' ', text)
+    # `strip_building_tokens` = bldg_normalize 的单一真源清洗（旧内联 BLDG_TOKEN_RE 已删）
+    text = strip_building_tokens(text)
     text = FLOOR_RE.sub(' ', text)
     # 删 SPECIAL_PART 词（外架/屋面等若已作为楼层输出，也清掉，避免混入 kw）
     for k in SPECIAL_PART:
@@ -234,15 +193,15 @@ def scan_template(docx_path: str):
             if txt and txt not in ('楼栋/区域', '合计'):
                 cover_buildings.append(txt)
 
-    # 文件日期
-    date_str = ''
-    m = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', os.path.basename(docx_path))
-    if m:
-        date_str = f'{m.group(1)}年{m.group(2)}月{m.group(3)}日'
-        file_date = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    else:
-        file_date = datetime.date.today()
-        date_str = file_date.strftime('%Y年%m月%d日')
+    # 文件日期（2026-10-17 统一 → _lib/base_date.py）
+    #   原实现只认文件名 `YYYY年M月D日`，而真实文件名为 `…清单10.16.docx`（MM.DD）
+    #   → 恒落 today() 兜底（潜伏 bug）。现按「表头 > 文件名 MM.DD > 报错」取。
+    try:
+        file_date = _bd.resolve_base_date(docx_path, doc=doc)
+    except _bd.BaseDateError as e:
+        print(f'[scan_pics] FAIL: {e}', file=sys.stderr)
+        sys.exit(2)
+    date_str = f'{file_date.year}年{file_date.month}月{file_date.day}日'
 
     return {'blocks': blocks, 'cover_buildings': cover_buildings,
             'date_str': date_str, 'file_date': file_date.isoformat()}
@@ -317,12 +276,15 @@ def _analyze_pic(full_path: str, filename: str, bldg_from_dir: str = ''):
     stem = stem_key
     bldg = bldg_from_dir
     bldg_tokens = []
+    notes = []
     if not bldg:
         # 平铺文件：文件名解析（可能含多个楼栋 token）
-        bldg, bldg_tokens = extract_building_from_text(stem)
+        bldg, bldg_tokens, notes = extract_building(stem)
+        if not bldg and not notes:
+            notes = [hint_for_filename(stem)]
     else:
         # 子目录模式：文件夹名即楼栋（文件名仍可附带 token 供校验）
-        _, bldg_tokens = extract_building_from_text(stem)
+        _, bldg_tokens, notes = extract_building(stem)
     floor = extract_floor(stem)
     kw = extract_kw(stem)
     md5 = md5_of_file(full_path)
@@ -339,6 +301,8 @@ def _analyze_pic(full_path: str, filename: str, bldg_from_dir: str = ''):
         'bldg': bldg,          # 归一化楼栋，''=未识别
         'bldg_tokens': bldg_tokens,  # 文件名中所有楼栋 token（去重）
         'multi_bldg': len(bldg_tokens) > 1,  # 文件名含多个楼栋 → 歧义，匹配阶段需人工
+        'bldg_notes': notes,   # 2026-10-09 D1：归一化可操作提示（外部编号/歧义8#/区域名）
+        'is_region_only': is_region_only(stem),  # 区域名（地下室/屋面等）→ 须人工定向
         'floor': floor,        # '五层' / '地下室' / ''
         'kw': kw,              # 问题关键字（整改图已剥离 _闭合）
         'md5': md5,
@@ -376,12 +340,26 @@ def main():
         'warnings': [],
     }
 
-    # 简单告警
+    # 简单告警（2026-10-09 D1：未识别楼栋给出**可操作提示**，不再只说"未识别"）
     if pics['mode'] == 'empty':
         result['warnings'].append('图片目录为空或不存在，无图可插')
-    no_bldg = [p['filename'] for p in pics['pics'] if not p['bldg']]
+    no_bldg = [p for p in pics['pics'] if not p['bldg']]
     if no_bldg:
-        result['warnings'].append(f'{len(no_bldg)} 张图片未识别楼栋: {no_bldg[:5]}')
+        result['warnings'].append(
+            f'{len(no_bldg)} 张图片未识别楼栋（须人工定向，禁读图）: '
+            f'{[p["filename"] for p in no_bldg[:5]]}')
+        for p in no_bldg:
+            for n in (p.get('bldg_notes') or []):
+                result['warnings'].append(f'  · {p["filename"]}: {n}')
+    multi = [p['filename'] for p in pics['pics'] if p.get('multi_bldg')]
+    if multi:
+        result['warnings'].append(
+            f'{len(multi)} 张图片含多个楼栋 token → 匹配阶段需人工: {multi[:5]}')
+    region = [p['filename'] for p in pics['pics'] if p.get('is_region_only')]
+    if region:
+        result['warnings'].append(
+            f'{len(region)} 张图片以「区域名」命名（地下室/屋面等不在楼栋枚举内）'
+            f'→ 须按区域归属手工定向: {region[:5]}')
 
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, indent=2)

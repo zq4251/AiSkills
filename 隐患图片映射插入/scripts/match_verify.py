@@ -5,7 +5,7 @@
 
 输入：scan_pics.py 输出的 _scan.json
 职责：
-  1. 为每张图片锁定目标 (块, 行)：文件名优先 → OCR 兜底
+  1. 为每张图片锁定目标 (块, 行)：**纯文件名文本**（禁读图，见 §0启动契约.md 判例 C-23）
   2. 安全校验：L0 问题性质（质量类拦截）/ L1 楼栋归属 / L2 楼层一致 / L3 关键字印证
   3. 输出 _match.json（可插入项）+ _待补全.json（冲突/无法定位项）
 
@@ -13,7 +13,7 @@ L0 词表：keywords/ 目录三文件（quality_strong / quality_weak / safety�
          本地可复用可自增，改动后跑 check_keywords.py 复核防混杂。
 
 用法：
-    python match_verify.py --scan <workdir>/_scan.json [--workdir DIR] [--ocr-cache JSON] [--keywords DIR]
+    python match_verify.py --scan <workdir>/_scan.json [--workdir DIR] [--keywords DIR]
 输出：
     <workdir>/_match.json, <workdir>/_待补全.json
 """
@@ -145,8 +145,15 @@ def verify_levels(pic, block, row) -> dict:
         checks['L2'] = (True, f'楼层信息不全，跳过 L2（图片={pic_floor or "?"} 行={row_floor or "?"}）')
 
     # L3 关键字印证
-    hits = kw_hits(pic.get('kw') or '', (row.get('content') or '') + (row.get('part') or ''))
-    checks['L3'] = (len(hits) > 0, f'关键字命中={hits or "无"}（kw={pic.get("kw") or "?"}）')
+    # 空行（无既有部位/内容）是块内可用槽位，无印证对象 → 跳过 L3。
+    # 若不跳过，空行必然零命中 → 落入 verify_fail，而 insert_pics 只处理
+    # no_free_row/no_block 两种待补全原因，该图会被**静默丢弃**（2026-10-06 定点修复）。
+    row_blank = not (row.get('part') or '').strip() and not (row.get('content') or '').strip()
+    if row_blank:
+        checks['L3'] = (True, '候选行为空行槽位，跳过 L3（无既有内容可印证）')
+    else:
+        hits = kw_hits(pic.get('kw') or '', (row.get('content') or '') + (row.get('part') or ''))
+        checks['L3'] = (len(hits) > 0, f'关键字命中={hits or "无"}（kw={pic.get("kw") or "?"}）')
 
     passed = all(v[0] for v in checks.values())
     return {'pass': passed, 'checks': checks}
@@ -183,11 +190,23 @@ def find_candidates(pic, blocks):
     return [(c[0], c[1]) for c in cands]
 
 
+def row_by_real_idx(blk, real_idx):
+    """按「真实表行索引」反查行字典。
+
+    find_candidates 返回的第二个元素是 row['row']（真实表行索引，表头=0），
+    而 blk['rows'] 是「从表头之后开始」的列表（下标 j ↔ 表行 j+1）。
+    二者不可混用，否则整体错位一行、末行必 IndexError（2026-10-06 定点修复）。
+    """
+    for _r in blk.get('rows', []):
+        if _r.get('row') == real_idx:
+            return _r
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--scan', required=True, help='_scan.json 路径')
     ap.add_argument('--workdir', '-w', default=None, help='中转目录（默认从 scan 路径推断）')
-    ap.add_argument('--ocr-cache', default=None, help='OCR 缓存 JSON（_ocr_cache.json），用于文件名无楼栋时回退')
     ap.add_argument('--keywords', default=None, help='L0 词表目录（默认 skill 的 keywords/）')
     ap.add_argument('--out-match', default=None, help='输出 _match.json 路径')
     ap.add_argument('--out-pending', default=None, help='输出 _待补全.json 路径')
@@ -246,12 +265,12 @@ def main():
             })
             continue
 
-        # 2. 无楼栋 → OCR 兜底（本期无 OCR 配置则直接待补全）
+        # 2. 无楼栋 → 直接待补全（禁读图，无 OCR 兜底；唯一真源 §0 C-23）
         if not pic['bldg']:
             pending.append({
                 'pic': pic,
                 'reason': 'no_bldg',
-                'msg': '文件名未识别楼栋，且无 OCR 水印回退信息',
+                'msg': '文件名未识别楼栋，需人工指定（禁读图）',
             })
             continue
 
@@ -276,19 +295,32 @@ def main():
 
         # 4. 逐个候选跑三级校验，取第一个通过的
         chosen = None
+        tested = 0
         for bi, ri in cands:
             if (bi, ri) in used_rows:
                 continue
             blk = blocks[bi]
-            row = blk['rows'][ri]
+            row = row_by_real_idx(blk, ri)
+            if row is None:
+                continue
+            tested += 1
             v = verify_levels(pic, blk, row)
             if v['pass']:
                 chosen = (bi, ri, v)
                 break
         if chosen is None:
+            if tested == 0:
+                # 候选行全部已被本批次其它图占用 → 语义等同「无空闲行」，
+                # 须归 no_free_row 交 insert 走新增行；若误报 verify_fail 会被静默丢弃。
+                pending.append({
+                    'pic': pic,
+                    'reason': 'no_free_row',
+                    'msg': f'楼栋 {pic["bldg"]} 候选行已被本批次占用，需新增行',
+                })
+                continue
             # 全部候选未过校验
             first_blk = blocks[cands[0][0]]
-            first_row = first_blk['rows'][cands[0][1]]
+            first_row = row_by_real_idx(first_blk, cands[0][1]) or {}
             v = verify_levels(pic, first_blk, first_row)
             pending.append({
                 'pic': pic,

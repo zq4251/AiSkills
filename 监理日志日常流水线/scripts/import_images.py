@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """扫描当日目录隐患图片候选，输出候选清单 JSON 供 AI 生成待填条目。
 
-约定（用户 2026-08-10 拍板，V8 改造点 C）:
+约定（用户 2026-08-10 拍板，V8 改造点 C；2026-10-09 去读图修订）:
   - 非水印图：文件名改为隐患描述，如「3号楼五层电缆拖地.jpg」→ 文件名即隐患描述
-  - 水印图：文件名无描述（微信系统名/纯楼栋楼层）→ 需 OCR/多模态读图提取水印「施工内容」
-  - 整改后照片：文件名带 _后 / _整改后 等后缀 → 与隐患图配对，不生成新条目
+  - 无描述图（微信系统名/纯楼栋楼层）：**标【待填】供人工补描述，不读图**
+    （禁读图唯一真源 = 监理日志日常流水线/§0启动契约.md 判例表 C-23；原 OCR/多模态路径已删除）
+  - 整改后照片：文件名带 _闭合 / _闭环 后缀 → 与隐患图配对，不生成新条目
 
-本脚本只做确定性的文件扫描与文件名解析；语义生成（三段式条目）由 AI 层完成。
+本脚本只做确定性的文件扫描与文件名解析；语义生成（三段式条目）由 AI 按文件名文本完成。
 
 用法:
   import_images.py <当日目录> [--out candidates.json] [--recursive]
@@ -76,7 +77,7 @@ def parse_stem(stem: str):
             desc = desc.replace(m.group(0), " ")
             break
     if not building:
-        notes.append("文件名未识别楼栋，需人工指定或按水印读图")
+        notes.append("文件名未识别楼栋，需人工指定（禁读图）")
 
     for pat, name in FLOOR_MAP:
         m = pat.search(desc)
@@ -89,7 +90,7 @@ def parse_stem(stem: str):
 
     desc = re.sub(r"\s+", "", desc)
     if not desc or SYSTEM_TOKEN_RE.search(desc):
-        notes.append("无有效描述，视为水印图/普通照片，需读图提取")
+        notes.append("无有效描述，标【待填】供人工补（禁读图）")
         return {
             "building": building,
             "floor": floor,
@@ -160,10 +161,10 @@ def main():
     print(f"[import] 扫描 {os.path.abspath(args.directory)} → {len(candidates)} 张候选隐患图")
     print(f"[import] 输出: {out}")
     for c in candidates:
-        tag = "水印" if c["is_watermark"] else "文件名即描述"
+        tag = "待填" if c["is_watermark"] else "文件名即描述"
         print(f"  [{tag}] {c['filename']} -> 楼栋={c['building'] or '?'} 楼层={c['floor'] or '?'} 描述={c['description'] or '(空)'}")
     if candidates:
-        print("[import] 候选清单已生成，等待 AI/人工读取图片生成三段式条目（断点2）")
+        print("[import] 候选清单已生成，等待 AI 按【文件名文本】生成三段式条目；无描述项标【待填】（禁读图）")
     sys.exit(1 if candidates else 0)
 
 

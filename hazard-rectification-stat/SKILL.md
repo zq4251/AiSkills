@@ -80,7 +80,7 @@ agent_created: true
 ### 生成方式（零方差，强制）
 ```bash
 PY="C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
-SK="C:/Users/张谦/DoubaoWork/skills/hazard-rectification-stat"
+SK="C:/Users/张谦/AISkills/hazard-rectification-stat"
 # 默认：docx 落工作目录根（清单所在当天日目录）+ txt 落 .process/
 "$PY" "$SK/scripts/gen_daily_report.py" "<stat.json>"
 # 只出 docx（工作目录根）；只出 txt（.process/）；--out 指定 txt 路径（此时不产 docx）

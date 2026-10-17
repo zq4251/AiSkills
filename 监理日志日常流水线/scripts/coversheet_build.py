@@ -135,7 +135,12 @@ def cover_row_buildings(label, blk_names):
         if not token:
             continue
         if '室外' in token or '运动场' in token or '其他' in token:
-            out.append('运动场')
+            # 2026-10-13 修复：原实现无条件映射为 8 月遗留块名「运动场」，
+            # 正文块名若已是「室外及其他区域」→ stat.get('运动场') 恒 0 → 封面该组
+            # 与合计行各漏计。改为先按正文实际块名匹配，再回退「运动场」。
+            hit = next((bn for bn in blk_names
+                        if ('室外' in bn or '运动场' in bn or '其他' in bn)), None)
+            out.append(hit or '运动场')
             continue
         m = re.match(r'(\d+(?:-\d+)?)', token)
         if m:

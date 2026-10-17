@@ -29,6 +29,21 @@ from docx import Document
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
+# ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
+def _load_base_date():
+    try:
+        import base_date as _b
+        return _b
+    except ImportError:
+        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import base_date as _b
+        return _b
+
+
+_bd = _load_base_date()
+
 
 def norm(b):
     b = b.strip()
@@ -44,28 +59,9 @@ def norm(b):
 
 
 def parse_date(s):
-    """解析 YYYY-MM-DD / YYYY年M月D日 / YYYY.M.D / MM.DD(当年) → date；失败返回 None。"""
-    s = (s or '').strip()
-    if not s:
-        return None
-    m = re.search(r'(\d{4})\s*[年.\-/]\s*(\d{1,2})\s*[月.\-/]?\s*(\d{1,2})', s)
-    if m:
-        try:
-            return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        except ValueError:
-            return None
-    m = re.search(r'(\d{1,2})[.月](\d{1,2})', s)
-    if m:
-        now = datetime.date.today()
-        mon, day = int(m.group(1)), int(m.group(2))
-        year = now.year
-        if (mon, day) > (now.month, now.day):
-            year -= 1
-        try:
-            return datetime.date(year, mon, day)
-        except ValueError:
-            return None
-    return None
+    """[已废弃 · 2026-10-17] 保留仅作兼容；权威实现 = `_lib/base_date.py::parse_any`。
+    原实现内含 `date.today()` 推断年份，属 CK-018 违规点，现改为委托（无 today 回退）。"""
+    return _bd.parse_any(s)
 
 
 def extract_deadline(content):
@@ -91,22 +87,12 @@ def deadline_is_today(deadline, base_date):
 
 
 def infer_base_date(doc, docx_path):
-    """基准日：--date > 块标题日期 > 文件名。"""
-    # 从块标题日期推断（第一块标题）
-    body = doc.element.body
-    for el in list(body):
-        if el.tag == qn('w:p'):
-            p = Paragraph(el, doc)
-            m = re.search(r'日期[：:]\s*(\d{4}年\d{1,2}月\d{1,2}日)', p.text or '')
-            if m:
-                d = parse_date(m.group(1))
-                if d:
-                    return d
-            if p.text.strip().startswith('楼栋：'):
-                break
-    # 文件名回退
-    d = parse_date(os.path.basename(docx_path))
-    return d or datetime.date.today()
+    """基准日 —— 委托 `_lib/base_date.py` 唯一实现（2026-10-17 统一）。
+
+    优先级：--date（调用方显式传）> 块标题/表头日期 > 文件名 > `BaseDateError`。
+    2026-10-17：原「文件名 → 今天」静默回退已删除（手册 v2.0 缺口②）。
+    """
+    return _bd.resolve_base_date(docx_path, doc=doc)
 
 
 def main():
@@ -147,7 +133,11 @@ def main():
         print('[sync_cover] 备份:', bak)
 
     doc = Document(src)
-    base_date = parse_date(args.date) if args.date else infer_base_date(doc, src)
+    try:
+        base_date = _bd.resolve_base_date(src, doc=doc, explicit=args.date)
+    except _bd.BaseDateError as e:
+        print(f'[sync_cover] FAIL: {e}', file=sys.stderr)
+        sys.exit(2)
     print('[sync_cover] 基准日: %s  当日发现判定时限: %s 前' % (
         base_date.isoformat(),
         (base_date + datetime.timedelta(days=2)).strftime('%Y.%m.%d')))

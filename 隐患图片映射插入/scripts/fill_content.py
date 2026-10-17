@@ -13,10 +13,26 @@ import datetime
 import json
 import os
 import re
+import sys
 from docx import Document
 from docx.oxml.ns import qn
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+
+# ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
+def _load_base_date():
+    try:
+        import base_date as _b
+        return _b
+    except ImportError:
+        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import base_date as _b
+        return _b
+
+
+_bd = _load_base_date()
 
 
 def load_json(p):
@@ -203,8 +219,9 @@ def gen_content(kw, bldg, floor, status='正常', base_date=None):
         deadline_txt = '立即整改'
     else:
         if base_date is None:
-            base_date = datetime.date.today()
-        dl = (base_date + datetime.timedelta(days=2)).strftime('%Y.%m.%d')
+            # 2026-10-17：删除静默回退今天（手册 v2.0 缺口②）；基准日必须由 main 显式传入
+            raise _bd.BaseDateError('gen_content 未收到基准日（禁止静默回退今天）')
+        dl = _bd.deadline_str(base_date)
         deadline_txt = f'{dl}前'
     return f'问题：{loc}{subject}，{risk}。完成时限：{deadline_txt}'
 
@@ -253,26 +270,15 @@ def main():
     out = args.out or args.docx
     scan = load_json(args.scan)
 
-    # 基准日推算：优先 --date（兼容 2026-08-14 / 2026年8月14日）→ 回退文件名 MM.DD → 今天
-    base_date = None
-    if args.date:
-        m = re.search(r'(\d{4})[-年](\d{1,2})[-月](\d{1,2})', args.date)
-        if m:
-            try:
-                base_date = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            except ValueError:
-                base_date = None
-    if base_date is None:
-        m = re.search(r'(\d{1,2})\.(\d{1,2})', os.path.basename(args.docx))
-        if m:
-            try:
-                base_date = datetime.date(2026, int(m.group(1)), int(m.group(2)))
-            except ValueError:
-                base_date = None
-    if base_date is None:
-        base_date = datetime.date.today()
+    # 基准日推算（2026-10-17 统一 → _lib/base_date.py）：
+    #   --date 显式 > 文档表头日期 > 文件名 MM.DD > BaseDateError（禁止静默回退今天）
+    try:
+        base_date = _bd.resolve_base_date(args.docx, doc=doc, explicit=args.date)
+    except _bd.BaseDateError as e:
+        print(f'[fill_content] FAIL: {e}', file=sys.stderr)
+        sys.exit(2)
     print(f'[fill_content] 状态={args.status} 基准日={base_date.isoformat()} '
-          f'期望时限={base_date + datetime.timedelta(days=2)} 前' if args.status != '停工'
+          f'期望时限={_bd.deadline_str(base_date)} 前' if args.status != '停工'
           else f'[fill_content] 状态=停工 完成时限=立即整改')
 
     # 行定位辅助：表索引 → 块楼栋

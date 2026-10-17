@@ -12,6 +12,22 @@ import argparse, re, json, sys, datetime
 from docx import Document
 from docx.oxml.ns import qn
 
+# ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
+def _load_base_date():
+    try:
+        import base_date as _b
+        return _b
+    except ImportError:
+        import os as _os
+        _lib = _os.path.join(_os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import base_date as _b
+        return _b
+
+
+_bd = _load_base_date()
+
 NS = {
     'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
     'a': 'http://schemas.openxmlformats.org/drawingml/2006/main',
@@ -27,10 +43,9 @@ def cell_has_image(c):
     return len(c._tc.findall('.//' + qn('w:drawing'))) > 0
 
 def parse_date_from_filename(name):
-    m = re.search(r'(\d{1,2})\.(\d{1,2})', name)
-    if m:
-        return datetime.date(2026, int(m.group(1)), int(m.group(2)))
-    return datetime.date.today()
+    """[已废弃 · 2026-10-17] 保留仅作兼容；权威实现 = `_lib/base_date.py`。
+    注意：本函数**无 doc 上下文**，只能走「文件名」分支。"""
+    return _bd.resolve_base_date(name, doc=None)
 
 def parse_deadline(text):
     t = re.sub(r'\s+', '', text)
@@ -76,9 +91,12 @@ def main():
     ap.add_argument('--date', default=None, help='今日 YYYY-MM-DD，默认从文件名解析')
     args = ap.parse_args()
 
-    today = (datetime.date.fromisoformat(args.date) if args.date
-             else parse_date_from_filename(args.docx))
     doc = Document(args.docx)
+    try:
+        today = _bd.resolve_base_date(args.docx, doc=doc, explicit=args.date)
+    except _bd.BaseDateError as e:
+        print(f'[extract] FAIL: {e}', file=sys.stderr)
+        sys.exit(2)
     blocks = get_blocks(doc)
 
     rows = []
