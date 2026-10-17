@@ -34,7 +34,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='repla
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
 # ── 项目路径常量（可由 --dir 覆盖）──────────────────────────────
-LOG_ROOT = r"D:\项目\黄石二中\监理日志"
+LOG_ROOT = os.environ.get("HAZARD_LOG_ROOT") or r"D:\项目\黄石二中\监理日志"
 LIST_NAME = "安全隐患巡查整改销项清单%m.%d.docx"      # 09.01 形态
 LIST_NAME_ALT = "安全隐患巡查整改销项清单%m%d.docx"    # 09.1 形态（兼容）
 SIGNATURE_FILE = "reference/template_signature.json"

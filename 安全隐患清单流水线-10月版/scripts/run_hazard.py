@@ -224,15 +224,60 @@ def needs_dedup(d):
 
 # ── 各步实现 ──────────────────────────────────────────────────────
 def do_preflight(d, args):
-    out = run([PY, os.path.join(SK_SELF, "scripts", "preflight.py"),
-               "--date", d.isoformat(), "--json"], "preflight")
-    data = json.loads(out[out.index('{'):])
-    blocks = [i for i in data["items"] if i["level"] == "BLOCK"]
+    """开工前置检查。
+
+    2026-10-17 R2 修复：**不再解析子进程 stdout**。
+    原实现 `json.loads(out[out.index('{'):])` 会把 JSON 之后的「[产物] …」一行也喂给
+    json.loads → `Extra data: line 48 column 1`，并被上层记成「preflight 步骤失败」。
+    10/16 实证：preflight 结果文件 6 项全 OK，state 却写成 failed。
+
+    现按「产物即证据」：读 `.process/step00_preflight_<date>.json`，
+    并把「结果文件缺失 / 解析失败 / 检查未通过 / 退出码异常」四种情况**分别归因**。
+    """
+    cmd = [PY, os.path.join(SK_SELF, "scripts", "preflight.py"),
+           "--date", d.isoformat(), "--dir", day_dir(d), "--json"]
+    print(f"    $ {' '.join(str(c) for c in cmd)}")
+    r = subprocess.run([str(c) for c in cmd], capture_output=True)
+    out = (r.stdout or b"").decode("utf-8", errors="replace")
+    err = (r.stderr or b"").decode("utf-8", errors="replace")
+    if out.strip():
+        for line in out.strip().splitlines():
+            print("      " + line)
+    if err.strip():
+        print("      [stderr] " + err.strip()[:800])
+
+    fp = os.path.join(process_dir(d), f"step00_preflight_{d.isoformat()}.json")
+    data = None
+    if os.path.exists(fp):
+        try:
+            with open(fp, encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"前置检查结果解析失败（≠检查未通过）：{fp} —— {e}")
+    else:
+        # 兜底：当日目录不存在时 preflight 会提前返回、不落盘 → 退回 stdout 取第一段 JSON。
+        # 用 raw_decode 只解析第一个 JSON 对象，天然忽略其后的「[产物] …」尾随文本
+        # —— 这正是原 `json.loads(out[out.index('{'):])` 报 Extra data 的根因。
+        i = out.find('{')
+        if i >= 0:
+            try:
+                data, _ = json.JSONDecoder().raw_decode(out[i:])
+            except json.JSONDecodeError:
+                data = None
+    if data is None:
+        raise RuntimeError(
+            f"前置检查无结果可读（退出码 {r.returncode}；结果文件缺失且 stdout 无有效 JSON）：{fp}")
+
+    items = data.get("items", [])
+    blocks = [i for i in items if i.get("level") == "BLOCK"]
     if blocks:
         for b in blocks:
             print(f"    [BLOCK] {b['name']}: {b['detail']}")
         raise RuntimeError(f"前置检查未通过（{len(blocks)} 项阻断）")
-    return f"通过（{len(data['items'])} 项）"
+    if r.returncode != 0:
+        raise RuntimeError(
+            f"前置检查退出码 {r.returncode} 但结果无 BLOCK 项 —— 归因不明，需人工核查：{fp}")
+    return f"通过（{len(items)} 项）"
 
 
 def do_locate(d, args):
@@ -388,6 +433,8 @@ def main():
     global LOG_ROOT
     if args.log_root:
         LOG_ROOT = args.log_root
+        # 传给子进程：preflight.py 等有自己的 LOG_ROOT 常量，需靠环境变量对齐（2026-10-17 R2）
+        os.environ["HAZARD_LOG_ROOT"] = LOG_ROOT
 
     try:
         d = datetime.date.fromisoformat(args.date)
