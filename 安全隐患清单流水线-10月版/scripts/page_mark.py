@@ -300,6 +300,26 @@ def main():
         doc.save(path)
         print(f"[完成] 已写回: {path}")
 
+        # ── 2026-10-17（10/08 回归日实测缺陷）写后复核 ──
+        # 原实现把「写前测到的差异」当作退出码：即使 --write 已把页脚/页数① 全部补齐，
+        # 仍 return 1 → 主链 run_hazard 在 pagemark 步中断，cover/report/gate 全被跳过。
+        # 正确语义：--write 模式以**写后**实况为准（产物即证据）。
+        pre_diffs = list(diffs)
+        doc2 = Document(path)
+        diffs = []
+        for b2 in parse_blocks(doc2):
+            m2 = PM_RE.search(para_text(b2["title_p"]))
+            a2 = int(m2.group(2)) if m2 else None
+            if a2 != b2["pages"]:
+                diffs.append((b2["bldg"], f"页数① 实={a2} 应={b2['pages']}（写后）"))
+        footer_after = read_footer_m(doc2)
+        if footer_after != total_pages:
+            diffs.append(("页脚", f"页数② 实={footer_after} 应={total_pages}（写后）"))
+        if pre_diffs and not diffs:
+            print(f"[写后复核] 写前 {len(pre_diffs)} 处差异已全部修正")
+        elif diffs:
+            print(f"[写后复核] 仍有 {len(diffs)} 处未修正")
+
     print("\n" + "=" * 68)
     if diffs:
         print(f"结果: 存在差异 {len(diffs)} 处")
