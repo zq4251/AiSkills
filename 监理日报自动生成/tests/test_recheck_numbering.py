@@ -48,10 +48,10 @@ def main():
         return 2
     os.makedirs(TMP, exist_ok=True)
 
-    # 取改造前脚本（HEAD = 修复前提交）
+    # 取改造前脚本（F1 修复前的提交 9394c83）
     baseline = os.path.join(TMP, "recheck_baseline.py")
     p = subprocess.run(["git", "-C", os.path.dirname(SKILL), "show",
-                        "HEAD:监理日报自动生成/scripts/复查日报.py"],
+                        "9394c83:监理日报自动生成/scripts/复查日报.py"],
                        capture_output=True, text=True, encoding="utf-8")
     if p.returncode != 0:
         print(f"取基线脚本失败: {p.stderr}")

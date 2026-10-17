@@ -49,6 +49,28 @@ def _ensure_bold(rpr):
             else:
                 rpr.insert(0, el)
 
+# v2.0（2026-10-17）：空单元格写入时的兜底字体。黄金基底中所有内容格均有带字体 run，
+# 但合并续接格（如 R2C0）无 run；一旦向无 run 的格写文本，默认字体会与全篇宋体 sz24 不一致
+# （版式漂移通道 N3）。兜底值 = gen_format_sig.py 的 content_default_rpr（宋体 sz24 去粗）。
+CONTENT_RPR_FONT = {"w:ascii": "宋体", "w:eastAsia": "宋体", "w:hAnsi": "宋体"}
+CONTENT_RPR_SZ = "24"
+
+
+def _apply_default_rpr(run_el):
+    """给无 rPr 的 run 补内容格兜底字体（宋体 sz24，不加粗）。"""
+    from docx.oxml import OxmlElement
+    rpr = OxmlElement('w:rPr')
+    rf = OxmlElement('w:rFonts')
+    for k, v in CONTENT_RPR_FONT.items():
+        rf.set(qn(k), v)
+    rpr.append(rf)
+    for tag in ('w:sz', 'w:szCs'):
+        el = OxmlElement(tag)
+        el.set(qn('w:val'), CONTENT_RPR_SZ)
+        rpr.append(el)
+    run_el.insert(0, rpr)
+
+
 def set_cell_multiline(cell, text):
     """多段写入：首段保留原格式；后续段复制 rPr 但移除加粗。
     例外（保留加粗）：① 一级标题行（一、二、…六、）；② 小节标题白名单 SUBHEAD。"""
@@ -66,7 +88,8 @@ def set_cell_multiline(cell, text):
         for r in p0.runs[1:]:
             r._r.getparent().remove(r._r)
     else:
-        p0.add_run(lines[0])
+        run = p0.add_run(lines[0])
+        _apply_default_rpr(run._r)
     # v9：首段若本身是小节标题，强制加粗（锚定基准段格式）
     if lines[0].strip() in SUBHEAD:
         _ensure_bold(rpr)

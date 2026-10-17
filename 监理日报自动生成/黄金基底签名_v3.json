@@ -1,0 +1,531 @@
+{
+ "version": 3,
+ "source_file": "黄石二中新校区监理日报_黄金基底.docx",
+ "page": {
+  "page_width": 7562215,
+  "page_height": 10689590,
+  "left_margin": 682625,
+  "right_margin": 760095,
+  "top_margin": 720090,
+  "bottom_margin": 179705,
+  "orientation": "PORTRAIT (0)"
+ },
+ "tables": [
+  {
+   "index": 0,
+   "rows": 17,
+   "cols": 7,
+   "tblPr_hash": "0ab9b239617a40cd8902cd0cf93217c7af50b130",
+   "col_widths": [
+    1024890,
+    1244600,
+    939800,
+    726440,
+    763270,
+    931545,
+    1224915
+   ],
+   "rows_cells": [
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": null,
+       "eastAsia": null,
+       "sz": "40",
+       "szCs": "40",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 2,
+      "vMerge": "restart",
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 3,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 2,
+      "vMerge": "continue",
+      "state": "empty",
+      "run_fmt": null
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 2,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": null,
+       "eastAsia": null,
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": null,
+       "eastAsia": null,
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": null,
+       "eastAsia": null,
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": null,
+       "eastAsia": null,
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": null,
+       "eastAsia": null,
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": true
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": false,
+       "bCs": false
+      }
+     }
+    ],
+    [
+     {
+      "gridSpan": 7,
+      "vMerge": null,
+      "state": "run",
+      "run_fmt": {
+       "ascii": "宋体",
+       "eastAsia": "宋体",
+       "sz": "24",
+       "szCs": "24",
+       "b": true,
+       "bCs": false
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "index": 1,
+   "rows": 2,
+   "cols": 2,
+   "tblPr_hash": "5df674cb32e438d117f8dac7902b83a635058bc2",
+   "col_widths": [
+    2863215,
+    2799080
+   ],
+   "rows_cells": [
+    [
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "empty",
+      "run_fmt": null
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "empty",
+      "run_fmt": null
+     }
+    ],
+    [
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "empty",
+      "run_fmt": null
+     },
+     {
+      "gridSpan": 1,
+      "vMerge": null,
+      "state": "empty",
+      "run_fmt": null
+     }
+    ]
+   ]
+  }
+ ],
+ "body_paragraphs": [
+  {
+   "text": "",
+   "rpr": null
+  },
+  {
+   "text": "",
+   "rpr": null
+  },
+  {
+   "text": "附件",
+   "rpr": {
+    "ascii": null,
+    "eastAsia": "宋体",
+    "sz": "28",
+    "b": true
+   }
+  },
+  {
+   "text": "",
+   "rpr": null
+  }
+ ],
+ "labels": {
+  "6": "一、施工进展情况（今日计划）：",
+  "8": "二、监理工作情况",
+  "10": "三、存在问题及处理情况：",
+  "14": "五、施工单位明日施工计划是否满足工期要求",
+  "16": "六、总监理工程师签阅意见：                                                记录人："
+ },
+ "content_default_rpr": {
+  "ascii": "宋体",
+  "eastAsia": "宋体",
+  "hAnsi": "宋体",
+  "sz": "24",
+  "szCs": "24",
+  "b": false,
+  "bCs": false
+ },
+ "changelog": [
+  "v3 2026-10-17: 增 col_widths/tblPr_hash/body_paragraphs/格 state/兜底字体；v2 2026-09-04: 标题与记录人栏；v1 2026-08-28: 由 8/27 成品派生"
+ ]
+}
