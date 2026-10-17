@@ -42,9 +42,30 @@ import subprocess
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
-# ── 环境常量 ──────────────────────────────────────────────────────
-PY = r"C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
-SK_ROOT = r"C:/Users/张谦/AISkills"
+# ── 环境常量（2026-10-17 v2.0：本仓自推导 + 环境变量覆盖）────────────
+# 目的：把 v2 放到任意目录（含独立 worktree）时，**只调用本仓脚本、只写指定数据根**，
+#       杜绝「在 v2 里跑 live 代码 / 写 live 数据」的隔离失效。
+PY = os.environ.get("HAZARD_PY") or r"C:/Users/张谦/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
+
+
+def _repo_root():
+    """本仓根 = 自 __file__ 上溯找到的、含 `_lib` 的最近祖先目录；找不到返回 None。"""
+    p = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(5):
+        if os.path.isdir(os.path.join(p, "_lib")):
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return None
+
+
+SK_ROOT = os.environ.get("AISKILLS_ROOT") or _repo_root() or r"C:/Users/张谦/AISkills"
+# 关键：让所有子进程（scan_pics / match_verify / insert_pics / fill_content / gate_deliver …）
+# 继承本仓根，使其 `_lib` 引导不再落回 live 目录。
+os.environ.setdefault("AISKILLS_ROOT", SK_ROOT)
+
 SK_SELF = os.path.join(SK_ROOT, "安全隐患清单流水线-10月版")
 SK_DEDUP = os.path.join(SK_ROOT, "hazard-crossday-dedup")
 SK_PICS = os.path.join(SK_ROOT, "隐患图片映射插入")
@@ -54,7 +75,8 @@ SK_REPORT = os.path.join(SK_ROOT, "安全隐患汇报生成")
 SK_FILL = os.path.join(SK_ROOT, "安全隐患自动填表")
 SK_FLOW = os.path.join(SK_ROOT, "监理日志日常流水线")
 
-LOG_ROOT = r"D:\项目\黄石二中\监理日志"
+# 数据根：默认仍是真实目录（保证 live 行为零变化），可用 --log-root / HAZARD_LOG_ROOT 覆盖为沙盒
+LOG_ROOT = os.environ.get("HAZARD_LOG_ROOT") or r"D:\项目\黄石二中\监理日志"
 
 # 工序定义：(id, 名称, 是否破坏性)
 STEPS = [
@@ -358,7 +380,14 @@ def main():
     ap.add_argument("--step", help="只跑指定步（可逗号分隔）")
     ap.add_argument("--force", action="store_true", help="忽略已完成状态强制重跑")
     ap.add_argument("--dry-run", action="store_true", help="只打印计划")
+    ap.add_argument("--log-root", default=None,
+                    help="清单根目录（数据隔离用；默认真实目录 D:\\项目\\黄石二中\\监理日志）")
     args = ap.parse_args()
+
+    # 数据根覆盖（v2.0 数据隔离闸）：必须在任何 day_dir() 之前生效
+    global LOG_ROOT
+    if args.log_root:
+        LOG_ROOT = args.log_root
 
     try:
         d = datetime.date.fromisoformat(args.date)
@@ -369,6 +398,8 @@ def main():
     print("=" * 72)
     print(f"安全隐患清单流水线 · 单一入口 · {cn(d)}")
     print("=" * 72)
+    print(f"本仓根: {SK_ROOT}")
+    print(f"数据根: {LOG_ROOT}")
     print(f"目录: {day_dir(d)}")
     print("-" * 72)
     for i, (sid, name, danger) in enumerate(STEPS):

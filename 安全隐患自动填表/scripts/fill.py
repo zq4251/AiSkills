@@ -28,7 +28,14 @@ def _check_items_contract(docx_path, items_path):
     try:
         import check_items as _ci
     except ImportError:
-        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        # 本仓优先（2026-10-17 v2.0 隔离改造）：自 __file__ 上溯找含 `_lib` 的仓根
+        _root, _p = None, os.path.dirname(os.path.abspath(__file__))
+        for _ in range(4):
+            if os.path.isdir(os.path.join(_p, '_lib')):
+                _root = _p
+                break
+            _p = os.path.dirname(_p)
+        _lib = os.path.join(_root or os.environ.get('AISKILLS_ROOT') or r'C:\Users\张谦\AISkills', '_lib')
         if _lib not in sys.path:
             sys.path.insert(0, _lib)
         import check_items as _ci

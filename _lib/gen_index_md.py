@@ -15,7 +15,7 @@ import datetime
 import os
 import sys
 
-ROOT = os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills')
+ROOT = os.environ.get('AISKILLS_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def main():

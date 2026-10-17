@@ -26,7 +26,7 @@ import os
 import re
 import sys
 
-ROOT = os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills')
+ROOT = os.environ.get('AISKILLS_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SK_CHAIN = os.path.join(ROOT, '安全隐患清单流水线-10月版')
 SK_PICS = os.path.join(ROOT, '隐患图片映射插入')
 SK_AUTO = os.path.join(ROOT, '安全隐患自动填表')
