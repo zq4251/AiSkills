@@ -146,6 +146,27 @@ def check(d, root=None):
     else:
         results.append(("OK", "文件占用", "无 ~$ 锁文件"))
 
+    # 7. 过程产物命名（2026-10-17 R3）：`.process` 顶层不得残留旧命名
+    #    旧命名 = step80_gate.json / stepNN_{id}.json（无轮次）/ step00_preflight_<date>.json
+    #    正常路径下 run_hazard 启动时已归档；此处残留说明有人绕过主入口直调子脚本。
+    proc = os.path.join(root, ".process")
+    if os.path.isdir(proc):
+        legacy = []
+        for fn in sorted(os.listdir(proc)):
+            if not fn.endswith('.json'):
+                continue
+            if (fn == 'step80_gate.json'
+                    or re.fullmatch(r'step\d{2}_[a-z_]+\.json', fn)
+                    or re.fullmatch(r'step\d{2}_preflight_\d{4}-\d{2}-\d{2}\.json', fn)):
+                legacy.append(fn)
+        if legacy:
+            results.append(("WARN", "过程产物命名",
+                            f"残留旧命名 {len(legacy)} 个（应走 run_hazard 自动归档）：{legacy[:3]}"))
+        else:
+            results.append(("OK", "过程产物命名", "无旧命名残留"))
+    else:
+        results.append(("OK", "过程产物命名", "无 .process 目录（首轮）"))
+
     return results, root
 
 
@@ -154,6 +175,7 @@ def main():
     ap.add_argument("--date", required=True, help="YYYY-MM-DD")
     ap.add_argument("--dir", help="覆盖当日目录")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
+    ap.add_argument("--out", help="结果 JSON 落盘路径（默认 .process/step00_preflight_<date>.json）")
     args = ap.parse_args()
 
     try:
@@ -188,11 +210,12 @@ def main():
         else:
             print("结论: 全绿，可开工")
 
-    # 落产物（产物即证据）
-    if root and os.path.isdir(root):
-        proc = os.path.join(root, ".process")
-        os.makedirs(proc, exist_ok=True)
-        out = os.path.join(proc, f"step00_preflight_{args.date}.json")
+    # 落产物（产物即证据）—— 2026-10-17 R3：支持 --out 指定（run_hazard 传 raw_preflight_<date>_r{n}.json）
+    out = args.out
+    if not out and root and os.path.isdir(root):
+        out = os.path.join(root, ".process", f"step00_preflight_{args.date}.json")
+    if out:
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         with open(out, 'w', encoding='utf-8') as f:
             json.dump({"date": args.date, "root": root,
                        "items": [{"level": l, "name": n, "detail": dt}

@@ -214,18 +214,27 @@ need = bool(leftover) or blank > 0      # 昨日已闭环但今日仍在行内 �
 
 ## 7. 产物即证据
 
+**命名规则（2026-10-17 R3 统一，一个前缀一个写者）**
+
 ```
 <当日目录>/.process/
-├─ state_<date>.json                 # 各步状态 + evidence
-├─ step00_preflight_<date>.json      # 命名规则 = step{NN}_{步骤id}.json，NN 为 STEPS 序号（00 起）
-├─ step02_needs_dedup_<date>.json
-├─ step03_dedup_<date>.json
-├─ …
-├─ step11_gate_<date>.json
+├─ state_<date>.json                    # 各步状态 + 轮次(round/rounds[]) + last_good
+├─ step{NN}_{id}_r{n}.json              # 步记录（mark_step 唯一写者，NN=STEPS 序号，n=轮次）
+├─ raw_preflight_<date>_r{n}.json       # preflight 原始检查项（供 do_preflight 读取）
+├─ raw_gate_<date>_r{n}.json            # 闸门 A–K 原始断言明细
+├─ _legacy/                             # 旧命名产物归档（非破坏，不删证据）
 └─ <被改写文件的备份>
 ```
 
-> ⚠ **命名规则已按代码修正（2026-10-13）**：此前正文写 `step80_gate.json`，实际为 `step11_gate.json`（gate 是第 12 步、序号 11）。
+- `step{NN}_{id}_r{n}.json` 示例：`step00_preflight_r3.json`、`step11_gate_r3.json`。
+- **保留最近 3 轮**（`REC_KEEP_ROUNDS=3`），更早的产物自动删除；`raw_*` 同规则。
+- 旧命名（`step80_gate.json` / `step{NN}_{id}.json` 无轮次 / `step00_preflight_<date>.json`）
+  在每次 `run_hazard` 启动时被**移入 `.process/_legacy/`**；若仍出现在顶层，
+  `preflight` 第 7 项会报 WARN——说明有人绕过主入口直调子脚本。
+
+> 旧文档曾写 `step80_gate.json`（2026-10-13 治理称已改为 `step11_gate`），
+> 但 **`gate_deliver.py` 的代码当时仍在写 `step80_gate.json`**——2026-10-17 才真正改掉。
+> 这条记录用于提醒：**文档改了不等于代码改了**。
 
 **收尾检查 = 数产物文件在不在**，不看模型的自我陈述。
 

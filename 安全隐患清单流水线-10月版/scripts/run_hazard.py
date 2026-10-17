@@ -34,6 +34,7 @@ import io
 import json
 import math
 import glob
+import re
 import shutil
 import argparse
 import datetime
@@ -129,6 +130,74 @@ def _now():
     return datetime.datetime.now().isoformat(timespec='seconds')
 
 
+# ── 2026-10-17 R3：产物命名统一 ────────────────────────────────────
+#   step{NN}_{id}_r{n}.json  = 步记录（mark_step 唯一写者）
+#   raw_{tool}_{date}_r{n}.json = 工具原始证据（preflight / gate 等）
+# 一个前缀一个写者，杜绝同名互盖。
+CURRENT_ROUND = 0
+REC_KEEP_ROUNDS = 3          # 每步/每工具保留最近 3 轮产物
+
+
+def _round():
+    return int(CURRENT_ROUND or 0)
+
+
+def step_record_path(d, sid):
+    return os.path.join(process_dir(d),
+                        f"step{STEP_IDS.index(sid):02d}_{sid}_r{_round()}.json")
+
+
+def raw_path(d, tool):
+    return os.path.join(process_dir(d), f"raw_{tool}_{d.isoformat()}_r{_round()}.json")
+
+
+def prune_old(proc, stem, cur_round, keep=REC_KEEP_ROUNDS):
+    """删除同一 stem 下 `_r{k}` 且 k < cur_round-keep+1 的旧产物（保留最近 keep 轮）。"""
+    if not os.path.isdir(proc):
+        return []
+    pat = re.compile(re.escape(stem) + r'_r(\d+)\.json$')
+    floor = max(1, cur_round - keep + 1)
+    removed = []
+    for fn in sorted(os.listdir(proc)):
+        m = pat.match(fn)
+        if m and int(m.group(1)) < floor:
+            try:
+                os.remove(os.path.join(proc, fn))
+                removed.append(fn)
+            except OSError:
+                pass
+    return removed
+
+
+def archive_legacy(proc):
+    """把旧命名产物**移入** `.process/_legacy/`（非破坏，不删证据）。
+
+    旧命名三套（2026-10-17 R3 清理对象）：
+      · stepNN_{id}.json              （无轮次）     ← 旧 mark_step
+      · step00_preflight_YYYY-MM-DD.json（带日期）   ← preflight.py 旧默认
+      · step80_gate.json              （旧序号 80）  ← gate_deliver.py 旧名
+    """
+    if not os.path.isdir(proc):
+        return []
+    dest = os.path.join(proc, "_legacy")
+    moved = []
+    for fn in sorted(os.listdir(proc)):
+        if not fn.endswith('.json'):
+            continue
+        legacy = (fn == 'step80_gate.json'
+                  or re.fullmatch(r'step\d{2}_[a-z_]+\.json', fn)
+                  or re.fullmatch(r'step\d{2}_preflight_\d{4}-\d{2}-\d{2}\.json', fn))
+        if not legacy:
+            continue
+        os.makedirs(dest, exist_ok=True)
+        try:
+            shutil.move(os.path.join(proc, fn), os.path.join(dest, fn))
+            moved.append(fn)
+        except OSError:
+            pass
+    return moved
+
+
 def load_state(d):
     p = state_path(d)
     if os.path.exists(p):
@@ -199,12 +268,13 @@ def mark_step(d, st, sid, status, evidence=""):
         "at": datetime.datetime.now().isoformat(timespec='seconds'),
     }
     save_state(d, st)
-    # 同时落产物文件（产物即证据）
+    # 同时落产物文件（产物即证据）—— 2026-10-17 R3：命名带轮次，保留最近 3 轮
     proc = process_dir(d)
     os.makedirs(proc, exist_ok=True)
-    fn = f"step{STEP_IDS.index(sid):02d}_{sid}.json"
+    fn = os.path.basename(step_record_path(d, sid))
     json.dump(st["steps"][sid], open(os.path.join(proc, fn), 'w', encoding='utf-8'),
               ensure_ascii=False, indent=1)
+    prune_old(proc, f"step{STEP_IDS.index(sid):02d}_{sid}", _round())
 
 
 def run(cmd, desc):
@@ -285,11 +355,13 @@ def do_preflight(d, args):
     json.loads → `Extra data: line 48 column 1`，并被上层记成「preflight 步骤失败」。
     10/16 实证：preflight 结果文件 6 项全 OK，state 却写成 failed。
 
-    现按「产物即证据」：读 `.process/step00_preflight_<date>.json`，
+    现按「产物即证据」：读 `raw_preflight_<date>_r{n}.json`（R3 起带轮次；
+    旧名 `step00_preflight_<date>.json` 会被 archive_legacy 归档），
     并把「结果文件缺失 / 解析失败 / 检查未通过 / 退出码异常」四种情况**分别归因**。
     """
+    fp = raw_path(d, "preflight")
     cmd = [PY, os.path.join(SK_SELF, "scripts", "preflight.py"),
-           "--date", d.isoformat(), "--dir", day_dir(d), "--json"]
+           "--date", d.isoformat(), "--dir", day_dir(d), "--json", "--out", fp]
     print(f"    $ {' '.join(str(c) for c in cmd)}")
     r = subprocess.run([str(c) for c in cmd], capture_output=True)
     out = (r.stdout or b"").decode("utf-8", errors="replace")
@@ -300,7 +372,7 @@ def do_preflight(d, args):
     if err.strip():
         print("      [stderr] " + err.strip()[:800])
 
-    fp = os.path.join(process_dir(d), f"step00_preflight_{d.isoformat()}.json")
+    fp = raw_path(d, "preflight")
     data = None
     if os.path.exists(fp):
         try:
@@ -331,6 +403,7 @@ def do_preflight(d, args):
     if r.returncode != 0:
         raise RuntimeError(
             f"前置检查退出码 {r.returncode} 但结果无 BLOCK 项 —— 归因不明，需人工核查：{fp}")
+    prune_old(process_dir(d), f"raw_preflight_{d.isoformat()}", _round())
     return f"通过（{len(items)} 项）"
 
 
@@ -460,7 +533,8 @@ def do_report(d, args):
 def do_gate(d, args):
     doc = find_list(d)
     script = os.path.join(SK_SELF, "scripts", "gate_deliver.py")
-    out = run([PY, script, doc], "交付闸门")
+    out = run([PY, script, doc, "--out", raw_path(d, "gate")], "交付闸门")
+    prune_old(process_dir(d), f"raw_gate_{d.isoformat()}", _round())
     return "闸门全绿，允许交付"
 
 
@@ -521,9 +595,17 @@ def main():
             return 2
 
     # ── R1：开轮（先落盘 —— 进程中途崩溃也留痕，下次识别为 interrupted）──
+    global CURRENT_ROUND
     begin_round(st)
+    CURRENT_ROUND = st["round"]
     save_state(d, st)
     print(f"轮次: 第 {st['round']} 轮（今日累计）")
+
+    # ── R3：旧命名产物归档（非破坏，移入 .process/_legacy/）──
+    moved = archive_legacy(process_dir(d))
+    if moved:
+        print(f"归档: 旧命名产物 {len(moved)} 个 → .process/_legacy/"
+              f"（{'、'.join(moved[:3])}{' …' if len(moved) > 3 else ''}）")
 
     failed = False
     err_msg = None

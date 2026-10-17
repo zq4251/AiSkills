@@ -131,6 +131,7 @@ def main():
     ap.add_argument("docx")
     ap.add_argument("--before", help="排版前的 docx（用于 A 图片零丢失比对）")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--out", help="结果 JSON 落盘路径（默认 .process/raw_gate.json）")
     args = ap.parse_args()
 
     path = args.docx
@@ -429,10 +430,11 @@ def main():
         else:
             print("结论: 全绿，允许交付")
 
-    # 落产物
+    # 落产物（2026-10-17 R3：不再写旧名 step80_gate.json；支持 --out 带轮次）
     proc = os.path.join(src_dir, ".process")
     os.makedirs(proc, exist_ok=True)
-    out = os.path.join(proc, "step80_gate.json")
+    out = args.out or os.path.join(proc, "raw_gate.json")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, 'w', encoding='utf-8') as f:
         json.dump({"file": path,
                    "checks": [{"id": i, "name": n, "level": l, "detail": d}
