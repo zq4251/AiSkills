@@ -151,11 +151,11 @@ def raw_path(d, tool):
     return os.path.join(process_dir(d), f"raw_{tool}_{d.isoformat()}_r{_round()}.json")
 
 
-def prune_old(proc, stem, cur_round, keep=REC_KEEP_ROUNDS):
+def prune_old(proc, stem, cur_round, keep=REC_KEEP_ROUNDS, ext='.json'):
     """删除同一 stem 下 `_r{k}` 且 k < cur_round-keep+1 的旧产物（保留最近 keep 轮）。"""
     if not os.path.isdir(proc):
         return []
-    pat = re.compile(re.escape(stem) + r'_r(\d+)\.json$')
+    pat = re.compile(re.escape(stem) + r'_r(\d+)' + re.escape(ext) + r'$')
     floor = max(1, cur_round - keep + 1)
     removed = []
     for fn in sorted(os.listdir(proc)):
@@ -196,6 +196,21 @@ def archive_legacy(proc):
         except OSError:
             pass
     return moved
+
+
+def latest_snapshot(d, stem):
+    """找同一 stem 下轮次最大的快照（`{stem}_r{n}.docx`）；无则 None。"""
+    proc = process_dir(d)
+    if not os.path.isdir(proc):
+        return None
+    best = None
+    for fn in os.listdir(proc):
+        m = re.fullmatch(re.escape(stem) + r'_r(\d+)\.docx', fn)
+        if m:
+            r = int(m.group(1))
+            if best is None or r > best[0]:
+                best = (r, os.path.join(proc, fn))
+    return best[1] if best else None
 
 
 def load_state(d):
@@ -457,8 +472,20 @@ def do_layout(d, args):
 
     优先使用本 skill 自包含的 unify_pics.py（无外部依赖）；
     旧链路 layout_chain.py 仅在 unify_pics 缺失时降级调用。
+
+    2026-10-17 R3 残余修复：**排版前先落快照** `before_layout_<date>_r{n}.docx`，
+    供闸门 A 项（图片零丢失）比对。此前 do_gate 不传 --before，
+    gate_deliver 的 A 项走"无快照即通过"分支 → **A 项恒假绿**。
     """
     doc = find_list(d)
+    proc = process_dir(d)
+    os.makedirs(proc, exist_ok=True)
+    snap = os.path.join(proc, f"before_layout_{d.isoformat()}_r{_round()}.docx")
+    if not os.path.exists(snap):
+        shutil.copy2(doc, snap)
+        print(f"    快照: {os.path.basename(snap)}（供闸门 A 项比对）")
+        prune_old(proc, f"before_layout_{d.isoformat()}", _round(), ext='.docx')
+
     uni = os.path.join(SK_SELF, "scripts", "unify_pics.py")
     if os.path.exists(uni):
         run([PY, uni, doc, "--write"], "图片尺寸统一")
@@ -495,10 +522,26 @@ def do_sectpr(d, args):
     return "段内 sectPr 已清零（空白页根治）"
 
 
+def dedup_ok(d):
+    """dedup 是否可视为已完成（含"判定无需去重"的证据跳过）。
+
+    2026-10-17 S1 发现：`needs_dedup=False` 时主入口把 dedup 标为
+    `skipped_with_evidence`，但下游 hazard_stat / gen_report 各自有独立护栏
+    （要求 dedup_done 物理标记），**两套状态机不通** → 统计步必被拦。
+    主入口是唯一知道"判定结论 + 证据"的地方，因此由它把结论透传给下游。
+    """
+    st = load_state(d)
+    return st.get("steps", {}).get("dedup", {}).get("status") in ("done", "skipped_with_evidence")
+
+
 def do_stat(d, args):
     doc = find_list(d)
     script = os.path.join(SK_STAT, "scripts", "hazard_stat.py")
-    run([PY, script, doc, "--date", d.isoformat()], "统计")
+    cmd = [PY, script, doc, "--date", d.isoformat()]
+    if dedup_ok(d):
+        cmd += ["--skip-guard"]
+        print("    （dedup=done/skipped_with_evidence → 透传 --skip-guard）")
+    run(cmd, "统计")
     p = os.path.join(process_dir(d), f"hazard_stat_{d.isoformat()}.json")
     return f"统计落 {os.path.basename(p)}"
 
@@ -526,14 +569,24 @@ def do_cover(d, args):
 def do_report(d, args):
     doc = find_list(d)
     script = os.path.join(SK_REPORT, "scripts", "gen_report.py")
-    run([PY, script, doc, "--date", d.isoformat()], "汇报生成")
+    cmd = [PY, script, doc, "--date", d.isoformat()]
+    if dedup_ok(d):
+        cmd += ["--skip-guard"]
+    run(cmd, "汇报生成")
     return f"汇报落 安全隐患汇报_{d.strftime('%Y%m%d')}.docx"
 
 
 def do_gate(d, args):
+    """交付闸门。A 项（图片零丢失）**必须**有排版前快照，否则拒绝（不假绿）。"""
     doc = find_list(d)
     script = os.path.join(SK_SELF, "scripts", "gate_deliver.py")
-    out = run([PY, script, doc, "--out", raw_path(d, "gate")], "交付闸门")
+    before = latest_snapshot(d, f"before_layout_{d.isoformat()}")
+    if not before:
+        raise RuntimeError(
+            "闸门 A 项需要「排版前快照」before_layout_*.docx，但 .process 内没有；"
+            "请先执行 layout 步（不得跳过 A 项比对）")
+    cmd = [PY, script, doc, "--out", raw_path(d, "gate"), "--before", before]
+    run(cmd, "交付闸门")
     prune_old(process_dir(d), f"raw_gate_{d.isoformat()}", _round())
     return "闸门全绿，允许交付"
 
