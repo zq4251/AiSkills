@@ -327,6 +327,17 @@ python -P scripts/run_daily.py --date 2026-10-14 --merge <补充.json>  # S05 �
 | 2 | 前置缺失 / 核验未执行 / 参数不足 | 全部 |
 | 3 | 停在 S05 等模型补齐（run_daily 专有） | run_daily |
 
+### ⑥ 隐患数字对账 `scripts/cross_check_hazard.py`（C-26/C-20 机器化）
+
+```bash
+python -P scripts/cross_check_hazard.py <当日目录>            # 对账 R9/R11/R12 ↔ hazard_stat
+python -P scripts/cross_check_hazard.py <当日目录> --date 2026-10-14 --json out.json
+```
+
+- 对账 16 项：R9 安全巡查与 R11 存在问题的**排查总数/前期遗留/当日发现/已整改/未整改/超期**、R12 的**本日闭环**、R11 的**限期分列合计**，外加「已整改+未整改=总数」内部勾稽；真值唯一取 `.process/hazard_stat_<date>.json`。
+- 退出码 0 全一致 / 1 有差异（逐项列「文中 ≠ 真值」）/ 2 前置缺失（无成品或无 hazard_stat，**不假绿**）。
+- 定位为**独立核查工具**：暂未接进 `run_daily.py` 工序（接线需用户拍板，见台账下一轮候选）；建议每日收口前与 `复查日报.py` 一并跑。
+
 ### ⑤ 回归测试 `tests/`
 
 ```bash
@@ -336,6 +347,7 @@ python tests/test_assemble_json.py     # 机械装配 3 用例（双样本）
 python tests/test_recheck_numbering.py # 编号假绿 3 用例（注入式 A/B）
 python tests/test_sig_drift.py         # 签名 v3 漂移注入 7 用例
 python tests/test_run_daily.py         # 状态机 7 用例
+python tests/test_cross_check_hazard.py  # 隐患数字对账 4 用例
 ```
 
 沙盒夹具 `tests/_fixture.py`（从真实日只读复制，写 `D:\_daily_v2_sandbox`）；判据与结果台账见 `../../v2.0-daily_迭代台账.md`。
