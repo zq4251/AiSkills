@@ -18,7 +18,8 @@ from docx import Document
 from docx.oxml.ns import qn
 
 # 知识库默认路径（写死在 Skill 内，可用 --kb 覆盖）
-DEFAULT_KB = r"D:\项目\黄石二中\监理日志\隐患库\隐患知识库_v3.0.csv"
+DEFAULT_KB = (os.environ.get("HAZARD_KB")
+              or r"D:\项目\黄石二中\监理日志\隐患库\隐患知识库_v3.0.csv")
 
 
 # ---------- Step 0: 前置检查 ----------
