@@ -9,6 +9,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import shutil
 import sys
 import datetime
@@ -49,9 +50,38 @@ def load_kb(path):
 
 
 # ---------- Step 3: 三级匹配（与 validate_kb.py 已验证逻辑一致） ----------
+def body_of(text):
+    """剥离「套话尾巴」，只留隐患本体（D1 修复，2026-10-17）。
+
+    生产文本结构（fill_content 生成）：
+        `问题：{楼栋}{楼层}{隐原本体}，存在{风险模板}。完成时限：{基准日+2}前`
+    其中「，存在…风险」是模板句，而知识库把「高处坠落」「机械伤害」等**风险词**
+    也登记成了关键词（如 #54 应急预案行、#398 气瓶行）。若拿全文匹配，
+    匹配命中的是**风险句**而不是**隐患本体** —— 实测后果：
+    「未系挂安全带，存在高处坠落重大风险」被判到「编制应急救援预案」。
+
+    规则（保守，只动生成件）：
+    - 仅当文本以「问题：」开头（= 程序生成件）才剥离；**人工手写的行原样返回**；
+    - 截断于第一个「，存在」或「。完成时限」；
+    - 幂等：已是本体则原样返回。
+    """
+    t = (text or '').strip()
+    if not t.startswith('问题：'):
+        return t
+    t = t[len('问题：'):]
+    t = re.split(r'[，,]\s*存在', t)[0]
+    t = re.split(r'。\s*完成时限', t)[0]
+    return t.strip()
+
+
 def match(content, kb):
     """按指令优先级：1级全等短句(>=4字) > 2级双词AND(间隔<=15字) > 3级单词(>=2字)。
-    返回 (命中的kb行, 命中级别) 或 None；多行命中取行号最小。"""
+    返回 (命中的kb行, 命中级别) 或 None；多行命中取行号最小。
+
+    2026-10-17（D1）：匹配前先 `body_of()` 剥离套话尾巴 —— 只在本体上匹配。"""
+    if not content:
+        return None
+    content = body_of(content)
     if not content:
         return None
     # 3级先行预检：是否有 >=2 字词命中，无则直接 None
