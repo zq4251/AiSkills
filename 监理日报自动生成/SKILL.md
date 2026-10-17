@@ -286,6 +286,60 @@ D:\项目\黄石二中\监理日志\黄金基底\
 
 **运行过程纪律**：生成内容.json、统一图片、中间版 _vN、备份、复查报告一律写入 `.process\`；当日目录根只保留 input.md、图片/、隐患图片/ 与最终交付物。定稿时把 .process\ 中最终版 docx 复制为根目录正式文件名。
 
+## 2.0 新增能力（2026-10-17 · 向后兼容，不改上述主流程）
+
+> 以下四项均为**增量**：原 7 脚本主流程一字未动，可随时单独使用；全部改造在 `v2.0` 分支，验收后才回灌 main。
+
+### ① 状态机编排 `scripts/run_daily.py`（可选统一入口）
+
+```bash
+python -P scripts/run_daily.py --date 2026-10-14                 # 全链
+python -P scripts/run_daily.py --date 2026-10-14 --dry-run       # 只打印计划
+python -P scripts/run_daily.py --date 2026-10-14 --to S04        # 只跑到机械装配
+python -P scripts/run_daily.py --date 2026-10-14 --from S06      # 从渲染续跑
+python -P scripts/run_daily.py --date 2026-10-14 --merge <补充.json>  # S05 合并模型字段
+```
+
+- 工序 S01→S08 只在 `run_daily.py::STEPS` 定义一处；每步落 `.process/run/step{NN}_{id}.json`，状态落 `.process/run/state_<date>.json`（rounds[] 保留最近 10 轮）。
+- `last_good` **只有 S07/S08 均退 0 才更新**；任一步失败即停链，不抹上轮成功。
+- 退出码：0 全链通过 / 1 硬性未过 / 2 前置缺失 / **3 停在 S05 等模型补齐**（唯一断点）。
+- 每步打印耗时，链尾打印总耗时。
+
+### ② B4 机械装配 `scripts/assemble_json.py`（降低模型调用）
+
+- 机械装配 **12 字段**：日期/星期/6 天气/各区域人数/作业机械/图片/施工进展（R7）——实测与人工 JSON 逐字一致（10/13、10/14 双样本 12/12）。
+- 输出 `.process/生成内容_机械.json` + `.process/待模型项.json`（5 个待模型字段 + 已备素材：隐患统计数字、区域计划/完成情况、R15 计划骨架与人力对比数字）。
+- `--merge <补充.json>` 合并为完整 `生成内容.json`（覆盖前自动备份）。
+- **未接主流程**：Agent 仍可按原方式手写 JSON；两者可并存比对。
+
+### ③ 格式签名 v3 `scripts/gen_format_sig.py`（格式漂移拦截升级）
+
+- 黄金基底变更后重跑：`python -P scripts/gen_format_sig.py`（只读黄金基底，写技能内 `黄金基底签名_v3.json`）。
+- 比 v2 多锁五样：**列宽**（tblGrid）、**表格属性哈希**（边框/底纹/样式）、**表外段落**（文本+字体）、**逐格 state**（run|empty）、**兜底字体**（渲染脚本向无 run 格写文本时补宋体 sz24）。
+- 复查脚本签名解析优先级：`DAILY_SIG` 环境变量 > 技能内 v3 > 项目内 v2。
+
+### ④ 退出码语义（全链统一）
+
+| 码 | 含义 | 出现于 |
+| --- | --- | --- |
+| 0 | 成功 / 全通过 | 所有脚本 |
+| 1 | 硬性项未过（缺字段、复查拦截、不一致） | 渲染日报、复查日报、check_consistency |
+| 2 | 前置缺失 / 核验未执行 / 参数不足 | 全部 |
+| 3 | 停在 S05 等模型补齐（run_daily 专有） | run_daily |
+
+### ⑤ 回归测试 `tests/`
+
+```bash
+python tests/test_render_exit.py       # 渲染退出码 4 用例
+python tests/test_consistency_exit.py  # 一致性退出码 3 用例（含假绿 A/B）
+python tests/test_assemble_json.py     # 机械装配 3 用例（双样本）
+python tests/test_recheck_numbering.py # 编号假绿 3 用例（注入式 A/B）
+python tests/test_sig_drift.py         # 签名 v3 漂移注入 7 用例
+python tests/test_run_daily.py         # 状态机 7 用例
+```
+
+沙盒夹具 `tests/_fixture.py`（从真实日只读复制，写 `D:\_daily_v2_sandbox`）；判据与结果台账见 `../../v2.0-daily_迭代台账.md`。
+
 ## 生成规则（组装 生成内容.json 时必须遵守，一次到位）
 
 0. **验收条目铁律（v8 新增，最高优先级）**：

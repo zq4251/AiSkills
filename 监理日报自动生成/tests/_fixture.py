@@ -31,6 +31,7 @@ def build(date_tag="2026-10-13"):
         print(f"[fixture] 源目录不存在: {src}", file=sys.stderr)
         return None
     os.makedirs(os.path.join(dst, ".process"), exist_ok=True)
+    os.makedirs(os.path.join(dst, "图片"), exist_ok=True)   # 生产目录结构（init_day 会建）
     copied = []
     for rel in NEED_FILES:
         s = os.path.join(src, rel.replace("/", os.sep))
