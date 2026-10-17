@@ -252,7 +252,9 @@ def main():
     gate_ok = (exit_code == 0 and hi == len(STEPS) - 1
                and rec_round["steps"].get("S07", {}).get("code") == 0
                and rec_round["steps"].get("S08", {}).get("code") == 0)
-    rec_round["result"] = "pass" if gate_ok else ("waiting" if exit_code == 3 else "fail")
+    rec_round["result"] = ("pass" if gate_ok else
+                           ("waiting" if exit_code == 3 else
+                            ("partial" if exit_code == 0 else "fail")))
 
     state["round"] = round_no
     state["rounds"].append(rec_round)

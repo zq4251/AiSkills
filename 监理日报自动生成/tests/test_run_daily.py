@@ -79,9 +79,11 @@ def main():
     st = json.load(open(state_path(), encoding="utf-8")) if os.path.isfile(state_path()) else {}
     steps = st.get("rounds", [{}])[-1].get("steps", {}) if st else {}
     t2_ok = code == 0 and all(steps.get(s, {}).get("status") == "done"
-                              for s in ("S01", "S02", "S03", "S04")) and st.get("last_good") is None
+                              for s in ("S01", "S02", "S03", "S04")) and st.get("last_good") is None \
+            and st["rounds"][-1]["result"] == "partial"
     check("T2 机械链 S01-S04", t2_ok,
-          f"exit={code} steps={ {k: v.get('status') for k, v in steps.items()} } last_good={st.get('last_good')}")
+          f"exit={code} steps={ {k: v.get('status') for k, v in steps.items()} } "
+          f"result={st['rounds'][-1]['result']} last_good={st.get('last_good')}")
 
     # T3 S05 断点：先移走 生成内容.json（应等待），再带 merge
     jpath = os.path.join(PROC, "生成内容.json")
