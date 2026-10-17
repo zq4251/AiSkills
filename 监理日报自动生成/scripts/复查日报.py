@@ -234,7 +234,7 @@ def numbering_report(t):
                     ok = False
                 nums.append(n)
                 expected = n + 1
-        rep.append(f"  {label} 编号 {'连续 ✓' if ok else '异常: ' + str(nums)}")
+        rep.append(f"  {label} 编号 {'连续 ✓' if ok else '✗ 异常: ' + str(nums)}")
     return rep
 
 def filename_report(t):
