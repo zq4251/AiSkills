@@ -100,9 +100,16 @@ concepts:
   隐患知识库:
     meaning: 「世界上有哪些隐患」的领域知识（与「检查点」不同表）
     authoritative: D:/项目/黄石二中/监理日志/隐患库/隐患知识库_v3.0.csv
+    schema: 序号 | 隐患大类 | 触发关键词（= 别名集合，逗号分隔）| 标准整改措施
     consumers:
       - 隐患知识库补全/scripts/match_fill.py::DEFAULT_KB
       - 隐患图片映射插入/scripts/fill_content.py（MEASURES 九分类 + SPECIFIC_MAP）
+    audit: _lib/audit_kb_coverage.py      # 别名覆盖率审计（复用生产 match()，2026-10-17）
+    patch: _lib/kb_add_aliases.py         # 别名补录（写前备份 + 写后回读校验）
+    known_issues:
+      - 触发关键词无独立「别名」列，别名即关键词本身
+      - 两套大类口径并存（「临时用电」vs「十四、施工用电类」等），待归并
+      - 三级匹配的 L2（双词 AND）在 60 条实测样本中命中恒为 0 → 死规则，待删/改
 
   items契约:
     meaning: 模型产出的 items.json 在写入 docx 之前必须满足的断言

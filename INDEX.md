@@ -25,7 +25,7 @@
 | 　└ 规则 | 页数② == Σ页数①（机器勾稽） | |
 | **交付闸门** —— 交付前的机器断言集合（A–K 共 12 项），全绿才放行 | `安全隐患清单流水线-10月版/scripts/gate_deliver.py` | `gate_deliver.py <清单.docx> --before <排版前快照>` |
 | **检查点** —— 「产出物该长什么样」的规范性判据集合（与「隐患知识库」严格分离） | `检查点清单.xlsx` | `python _lib/gen_checklist.py` |
-| **隐患知识库** —— 「世界上有哪些隐患」的领域知识（与「检查点」不同表） | `D:/项目/黄石二中/监理日志/隐患库/隐患知识库_v3.0.csv` | `match_fill.py <docx>` |
+| **隐患知识库** —— 「世界上有哪些隐患」的领域知识（与「检查点」不同表） | `D:/项目/黄石二中/监理日志/隐患库/隐患知识库_v3.0.csv` | `match_fill.py <docx> / audit_kb_coverage.py --dir <月目录> --limit 20` |
 | **items契约** —— 模型产出的 items.json 在写入 docx 之前必须满足的断言 | `_lib/check_items.py::validate` | `python _lib/check_items.py --items <items.json> --docx <docx>` |
 | 　└ 规则 | 结构(table/row/seq/content/measure) + 时限(基准日+2，程序推算) + 字数(≤90/≤85) + 动作词(须含分类具体动作词) | |
 
