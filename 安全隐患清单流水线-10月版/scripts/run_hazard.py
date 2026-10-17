@@ -125,11 +125,65 @@ def state_path(d):
     return os.path.join(process_dir(d), f"state_{d.isoformat()}.json")
 
 
+def _now():
+    return datetime.datetime.now().isoformat(timespec='seconds')
+
+
 def load_state(d):
     p = state_path(d)
     if os.path.exists(p):
-        return json.load(open(p, encoding='utf-8'))
-    return {"date": d.isoformat(), "steps": {}}
+        st = json.load(open(p, encoding='utf-8'))
+    else:
+        st = {"date": d.isoformat(), "steps": {}}
+    # ── 2026-10-17 R1：补齐轮次结构（向后兼容旧 state；不改 steps 语义）──
+    st.setdefault("date", d.isoformat())
+    st.setdefault("steps", {})
+    st.setdefault("round", 0)
+    st.setdefault("rounds", [])
+    return st
+
+
+def begin_round(st):
+    """开启新一轮**审计记录**。
+
+    只记审计信息，**不动 `steps`** —— 保持既有「幂等 / 断点续跑」语义
+    （已完成步仍跳过，除非 --force）。若发现上一轮仍是 running，判为中断并补齐。
+    """
+    rounds = st.setdefault("rounds", [])
+    if rounds and rounds[-1].get("result") == "running":
+        rounds[-1]["finished_at"] = _now()
+        rounds[-1]["result"] = "interrupted"
+    st["round"] = int(st.get("round", 0)) + 1
+    rec = {
+        "round": st["round"],
+        "started_at": _now(),
+        "finished_at": None,
+        "result": "running",
+        "steps_before": {k: v.get("status") for k, v in st.get("steps", {}).items()},
+    }
+    rounds.append(rec)
+    return rec
+
+
+def end_round(st, result, error=None):
+    """收口本轮：回填结束时间/结果/步状态快照；**只有 gate 通过才更新 last_good**。"""
+    rounds = st.get("rounds") or []
+    if not rounds:
+        return
+    rec = rounds[-1]
+    if rec.get("finished_at"):
+        return                      # 已收口，重复调用不覆盖
+    rec["finished_at"] = _now()
+    rec["result"] = result
+    if error:
+        rec["error"] = str(error)[:500]
+    rec["steps_after"] = {k: v.get("status") for k, v in st.get("steps", {}).items()}
+    if result == "ok" and st.get("steps", {}).get("gate", {}).get("status") == "done":
+        st["last_good"] = {
+            "round": rec["round"],
+            "at": rec["finished_at"],
+            "steps": json.loads(json.dumps(st.get("steps", {}))),   # 深拷贝
+        }
 
 
 def save_state(d, st):
@@ -466,7 +520,13 @@ def main():
             print(f"[ERROR] 未知步骤: {bad}；可选: {STEP_IDS}")
             return 2
 
+    # ── R1：开轮（先落盘 —— 进程中途崩溃也留痕，下次识别为 interrupted）──
+    begin_round(st)
+    save_state(d, st)
+    print(f"轮次: 第 {st['round']} 轮（今日累计）")
+
     failed = False
+    err_msg = None
     for sid, name, danger in STEPS:
         if targets and sid not in targets:
             continue
@@ -484,6 +544,7 @@ def main():
             mark_step(d, st, sid, "failed", str(e))
             print(f"  [FAIL] {e}")
             failed = True
+            err_msg = str(e)
             break
 
         need_flag = None
@@ -505,11 +566,19 @@ def main():
 
     print("\n" + "=" * 72)
     if failed:
+        end_round(st, "failed", err_msg)
+        save_state(d, st)
         print("结论: 流程中断（见上方 FAIL）。修复后可 --step <步骤> --force 续跑。")
-        print(f"状态: {state_path(d)}")
+        print(f"状态: {state_path(d)}（第 {st['round']} 轮，已记录）")
         return 1
+    end_round(st, "ok")
+    save_state(d, st)
+    lg = st.get("last_good")
     print("结论: 全部完成。")
-    print(f"状态: {state_path(d)}")
+    if lg:
+        print(f"状态: {state_path(d)}（第 {st['round']} 轮；last_good = 第 {lg['round']} 轮）")
+    else:
+        print(f"状态: {state_path(d)}（第 {st['round']} 轮；本轮未过 gate，last_good 未更新）")
     return 0
 
 
