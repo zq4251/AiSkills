@@ -220,6 +220,24 @@ def set_cell_text_simple(cell, text, center=False):
             continue
         extra._p.getparent().remove(extra._p)
     run = first_p.add_run(text)
+    # 2026-10-17 G5 修复：此前只建 run 不设字体 → 新增行 col0/col1 无显式字体，
+    # review_pics 报 font_style_bad。现与正文口径统一：宋体 小四 12pt。
+    from docx.oxml import OxmlElement
+    from docx.shared import Pt
+    run.font.name = '宋体'
+    run.font.size = Pt(12)
+    rPr = run._r.get_or_add_rPr()
+    rFonts = rPr.find(qn('w:rFonts'))
+    if rFonts is None:
+        rFonts = OxmlElement('w:rFonts')
+        rPr.insert(0, rFonts)
+    for _attr in ('w:ascii', 'w:hAnsi', 'w:eastAsia'):
+        rFonts.set(qn(_attr), '宋体')
+    _sz = rPr.find(qn('w:sz'))
+    if _sz is None:
+        _sz = OxmlElement('w:sz')
+        rPr.append(_sz)
+    _sz.set(qn('w:val'), '24')
     if center:
         first_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER

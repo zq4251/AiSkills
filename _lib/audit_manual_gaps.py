@@ -154,7 +154,8 @@ def c_g4():
         return 'FAIL', '检查点清单.xlsx 不存在'
     try:
         from openpyxl import load_workbook
-        ws = load_workbook(x).active
+        wb = load_workbook(x)
+        ws = wb['检查点清单'] if '检查点清单' in wb.sheetnames else wb.active
         rows = list(ws.iter_rows(min_row=2, values_only=True))
     except Exception as e:
         return 'FAIL', f'读取失败：{e}'
@@ -163,9 +164,13 @@ def c_g4():
     layers = {}
     for r in rows:
         layers[r[2]] = layers.get(r[2], 0) + 1
-    ok = n > 0 and not no_action
+    absorb = 0
+    if '已吸收（模板层）' in wb.sheetnames:
+        absorb = sum(1 for r in wb['已吸收（模板层）'].iter_rows(min_row=2, values_only=True)
+                     if r[0] and re.match(r'^[A-Z]{2,3}-', str(r[0])))
+    ok = n > 0 and not no_action and '模板' not in layers
     return ('PASS' if ok else 'FAIL'), \
-        f'{n} 条；层位 {layers}；缺失败动作 {len(no_action)} 条'
+        f'主表 {n} 条；层位 {layers}；缺失败动作 {len(no_action)}；附页(模板层) {absorb} 条'
 
 
 def c_g5():
@@ -217,10 +222,13 @@ def c_pics_drift():
     body = m.group(0) if m else ''
     calls = [k for k in ('scan_pics', 'match_verify', 'insert_pics', 'fill_content') if k in body]
     doc = rd(os.path.join(ROOT, '安全隐患清单流水线-10月版', 'SKILL.md'))
-    doc_claims4 = 'insert_pics.py` / `fill_content.py' in doc
-    ok = (not doc_claims4)
+    # 判据（2026-10-17 修正）：不再按"是否出现四个脚本名"判（文档说明缺口时也会出现），
+    # 改为：① 文档是否明确声明"不在链内" ② 是否仍宣称"pics 步调用其四者"
+    claims = re.search(r'pics`?\s*步调用其', doc) is not None
+    documented = '不在链内' in doc
+    ok = documented and not claims
     return ('PASS' if ok else 'FAIL'), \
-        f'代码实际调用 {calls}；文档仍称四者={doc_claims4}'
+        f'代码实调 {calls}；文档声明不在链内={documented}；仍称"步调用其"={claims}'
 
 
 def c_index():
@@ -246,16 +254,22 @@ def c_index():
 
 
 def c_checklist_count():
-    """检查点配平（基线 59，不增）"""
+    """检查点配平（生效主表基线 54，模板层已移附页）"""
     x = os.path.join(ROOT, '检查点清单.xlsx')
     if not os.path.exists(x):
         return 'FAIL', '清单不存在'
     try:
         from openpyxl import load_workbook
-        n = load_workbook(x).active.max_row - 1
+        wb = load_workbook(x)
+        ws = wb['检查点清单'] if '检查点清单' in wb.sheetnames else wb.active
+        n = ws.max_row - 1
+        absorb = sum(1 for r in wb['已吸收（模板层）'].iter_rows(min_row=2, values_only=True)
+                     if r[0] and re.match(r'^[A-Z]{2,3}-', str(r[0]))
+                     ) if '已吸收（模板层）' in wb.sheetnames else 0
     except Exception as e:
         return 'FAIL', f'读取失败：{e}'
-    return ('PASS' if n <= 59 else 'FAIL'), f'{n} 条（基线 59；新增必须删旧）'
+    return ('PASS' if n <= 54 else 'FAIL'), \
+        f'生效 {n} 条（基线 54）+ 已吸收 {absorb} 条；新增必须删旧'
 
 
 CHECKS = [

@@ -222,15 +222,20 @@ def build_rows():
 
 
 def write_xlsx(rows, path):
+    """写两个 sheet：
+    · 「检查点清单」= 生效检查点（**不含模板层**，兑现「被模板吸收即删」）
+    · 「已吸收（模板层）」= 已由 layout 钉死、不再需要检查的条目（保留可追溯，不占主表）
+    """
     from openpyxl import Workbook
     from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+
+    headers = ['编号', '检查点原文', '层位', '触发时机', '判据', '失败动作', '来源']
+    active = [r for r in rows if r[2] != LAYER_TEMPLATE]
+    absorbed = [r for r in rows if r[2] == LAYER_TEMPLATE]
 
     wb = Workbook()
     ws = wb.active
     ws.title = '检查点清单'
-    headers = ['编号', '检查点原文', '层位', '触发时机', '判据', '失败动作', '来源']
-    ws.append(headers)
-
     head_fill = PatternFill('solid', fgColor='1F4E79')
     head_font = Font(name='微软雅黑', size=10, bold=True, color='FFFFFF')
     thin = Side(style='thin', color='BFBFBF')
@@ -242,26 +247,38 @@ def write_xlsx(rows, path):
         LAYER_HUMAN:    PatternFill('solid', fgColor='FCE4D6'),
         LAYER_TBD:      PatternFill('solid', fgColor='F2F2F2'),
     }
-    for c in ws[1]:
-        c.fill, c.font, c.border = head_fill, head_font, border
-        c.alignment = Alignment(horizontal='center', vertical='center')
 
-    for r in rows:
-        ws.append(r)
-    for i, r in enumerate(rows, start=2):
-        for j, c in enumerate(ws[i], start=1):
-            c.border = border
-            c.font = Font(name='宋体', size=10)
-            c.alignment = Alignment(vertical='center', wrap_text=(j in (2, 5, 6)))
-        ws.cell(i, 3).fill = layer_fill.get(r[2], layer_fill[LAYER_TBD])
-        ws.cell(i, 3).alignment = Alignment(horizontal='center', vertical='center')
+    def _fill_sheet(sheet, data):
+        sheet.append(headers)
+        for c in sheet[1]:
+            c.fill, c.font, c.border = head_fill, head_font, border
+            c.alignment = Alignment(horizontal='center', vertical='center')
+        for r in data:
+            sheet.append(r)
+        for i in range(2, len(data) + 2):
+            for j, c in enumerate(sheet[i], start=1):
+                c.border = border
+                c.font = Font(name='宋体', size=10)
+                c.alignment = Alignment(vertical='center', wrap_text=(j in (2, 5, 6)))
+            sheet.cell(i, 3).fill = layer_fill.get(sheet.cell(i, 3).value, layer_fill[LAYER_TBD])
+            sheet.cell(i, 3).alignment = Alignment(horizontal='center', vertical='center')
+        for j, w in enumerate([10, 34, 8, 14, 46, 26, 22], start=1):
+            sheet.column_dimensions[chr(64 + j)].width = w
+        sheet.freeze_panes = 'A2'
+        sheet.auto_filter.ref = f'A1:G{len(data) + 1}'
 
-    widths = [10, 34, 8, 14, 46, 26, 22]
-    for j, w in enumerate(widths, start=1):
-        ws.column_dimensions[chr(64 + j)].width = w
-    ws.freeze_panes = 'A2'
-    ws.auto_filter.ref = f'A1:G{len(rows) + 1}'
+    _fill_sheet(ws, active)
+
+    ws2 = wb.create_sheet('已吸收（模板层）')
+    _fill_sheet(ws2, absorbed)
+    note_row = len(absorbed) + 3
+    ws2.cell(note_row, 1,
+             '说明：这些条目已由 layout 钉死（固定行高/列宽/居中/cantSplit/块尾换页），'
+             '按手册铁律 6「模板能钉死的不做检查点」，不再占用主表；保留此处仅供追溯。')
+    ws2.cell(note_row, 1).font = Font(name='宋体', size=9, italic=True, color='808080')
+
     wb.save(path)
+    return len(active), len(absorbed)
 
 
 def main():
@@ -273,15 +290,16 @@ def main():
     rows = build_rows()
     from collections import Counter
     layers = Counter(r[2] for r in rows)
-    print(f'[gen_checklist] 共 {len(rows)} 条检查点')
+    print(f'[gen_checklist] 共 {len(rows)} 条（生效 {len(rows) - layers.get(LAYER_TEMPLATE, 0)}'
+          f' + 已吸收模板层 {layers.get(LAYER_TEMPLATE, 0)}）')
     for k, v in layers.most_common():
         print(f'    {k}: {v}')
     if layers.get(LAYER_TBD):
         print(f'    ⚠ 未登记语义（层位=待定）{layers[LAYER_TBD]} 条，请补 SEM 表')
     if a.dry_run:
         return 0
-    write_xlsx(rows, a.out)
-    print(f'[gen_checklist] 已写 {a.out}')
+    n_active, n_absorbed = write_xlsx(rows, a.out)
+    print(f'[gen_checklist] 已写 {a.out}（主表 {n_active} 条 + 附页 {n_absorbed} 条）')
     return 0
 
 

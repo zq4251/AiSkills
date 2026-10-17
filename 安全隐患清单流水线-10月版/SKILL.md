@@ -268,10 +268,24 @@ need = bool(leftover) or blank > 0      # 昨日已闭环但今日仍在行内 �
 | **本 skill** | **唯一主入口**。工序只在 `run_hazard.py` 的 `STEPS` 定义一处 |
 | `监理日志日常流水线` | **不再是隐患链入口**。改任「日常工作总纲」：承载 `§0启动契约.md` / `默认策略.md` / `初始化约束.md` 三份两链共用真源，并作为业务经验与治理铁律的权威来源。其正文中的隐患工序清单已标注为历史，**执行一律以本 skill 为准** |
 | `_pipeline/run.py` + `_pipeline/PHASE0-工序全景.md` | **冻结归档为历史材料**（不删除）。它是本 skill 重建前的取证产物，保留供追溯，**不得再作为入口调用** |
-| `隐患图片映射插入` | 保留为素材库与实现层；`pics` 步调用其 `scan_pics.py` / `match_verify.py` / `insert_pics.py` / `fill_content.py` |
+| `隐患图片映射插入` | 保留为素材库与实现层。**⚠ `pics` 步当前只调用 `scan_pics.py` + `match_verify.py`（scan + match 到此为止）**；`insert_pics.py` / `fill_content.py` **不在链内**，需另行调起（见下方"pics 步功能缺口"） |
 | `隐患图片映射插入` 的 `run_pipeline.py` | **禁止直接跑**（一遍跑必产生重复新增行），走本 skill 的 `pics` 步 |
 | `安全隐患排版修改` | 保留为实现层；`layout` 步**优先调用本 skill 自带的 `unify_pics.py`**（图片统一 6.0×5.0，容差内跳过），旧链路仅降级 |
 | `hazard-crossday-dedup` / `hazard-rectification-stat` / `安全隐患汇报生成` | 保留为实现层，分别承接 `dedup` / `stat` / `report` 步；**不得各自另立工序** |
+
+### ⚠ pics 步功能缺口（2026-10-17 实测登记，勿当已自动化）
+
+`do_pics()` 目前**只做 scan + match**，产出 `_scan.json` / `_match.json` / `_待补全.json` 后即返回。
+
+**未在链内的两件事**：
+1. `insert_pics.py` —— 插图（col3 新行 / col5 整改图）
+2. `fill_content.py` —— 按 kw 生成 col2/col4 三段式
+
+**含义**：交付前的"插图 + 补内容"仍需人工/另行调起。文档此前称"pics 步调用四者"，与代码不符，**以本说明为准**。
+
+**若要接回**（未决），必须避开历史坑位：`after` 阶段的 `--pending` 传**空数组文件**，
+且 `insert`（建 col3 行）与 `append`（仅插 col5）分两次单跑；否则同图会建两行
+（见 `隐患图片映射插入/SKILL.md` 已知坑位 2）。接回前须在沙盒回归验证行数守恒。
 
 ---
 

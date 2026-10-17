@@ -95,7 +95,9 @@ concepts:
     meaning: 「产出物该长什么样」的规范性判据集合（与「隐患知识库」严格分离）
     authoritative: 检查点清单.xlsx
     generator: _lib/gen_checklist.py      # 标识符从代码提取，语义人工给定
-    note: 层位 ∈ {模板, 校验, 语义, 人工}；一条检查点只能有一个家（手册 §4.3 铁律5）
+    structure: 主表「检查点清单」= 生效 54 条（校验 51 + 人工 3）；附页「已吸收（模板层）」= 5 条
+    note: 层位 ∈ {模板, 校验, 语义, 人工}；一条检查点只能有一个家（手册 §4.3 铁律5）；
+          被模板钉死的条目移入附页，不占主表（铁律6「新增必删」）
 
   隐患知识库:
     meaning: 「世界上有哪些隐患」的领域知识（与「检查点」不同表）
@@ -169,13 +171,10 @@ stages:
     on_fail: 进 _待补全.json
     stop_for_human: true                # ★ 主要的人工出口
     drift: |
-      **已知漂移（2026-10-17 实测）**：SKILL.md §9 称 pics 步调用
-      scan_pics / match_verify / insert_pics / fill_content 四者，
-      但代码 do_pics() 目前**只调用 scan_pics + match_verify**，
-      未调用 insert_pics / fill_content。即当前链在 match 之后停住，
-      插图与内容补全实际由外部（人工/模型）另行调起。
-      → 处置方向二选一：① 把 insert+fill 接回 do_pics；② 回改 SKILL.md §9 描述。
-      未定前，INDEX 以代码为准（insert/fill 不属 pics 步）。
+      **功能缺口（2026-10-17 登记，文档已改真话）**：`do_pics()` 只做 scan + match，
+      产出 _scan/_match/_待补全 后即返回；`insert_pics.py`（插图）与 `fill_content.py`（补内容）
+      **不在链内**，仍需人工或另行调起。SKILL.md §9 已按此改写并补「pics 步功能缺口」一节。
+      若接回：`after` 的 `--pending` 须传空数组文件，且 insert / append 分两次单跑（避历史坑位 2）。
 
   - id: gen_items
     name: 模型生成 items.json（半成品填空场景 A）
@@ -269,3 +268,11 @@ self_checks:
     status: ✅ 基线已建立（2026-10-17）——六个消费方（scan/verify/fill_content/sync_cover/
             scan_pics/extract）已全部改为委托 base_date.py，实测其内 `date.today()`
             代码清零（仅剩 1 处注释提及）；扫描器尚待固化为可执行脚本。
+
+audit_entry:
+  # 审计工具单一入口（2026-10-17 收敛：3 个脚本 → 1 个命令）
+  command: python _lib/audit.py <gaps|kb|levels> [参数]
+  subcommands:
+    gaps: 手册痛点/遗留点体检（11 项，当前 11/11 PASS）
+    kb: 知识库别名覆盖率（复用生产 match()）
+    levels: 匹配层级可达性 + 策略模拟（--sim）
