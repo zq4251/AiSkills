@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 """渲染监理日报 v7 通用版：读 当日目录/生成内容.json → 填基底 docx → 附件表 rebuild → 输出。
-用法：python -P 渲染日报.py 当日目录 基底docx
-基底 = 昨日完工日报副本（日期已是次日、格式黄金）。
+用法：python -P 渲染日报.py 当日目录 基底docx [输出路径]
+基底 = 黄金基底克隆件（init_day.py 产出，日期已是次日、格式锁定在黄金版）。
 输出：当日目录/YYYY年MM月DD日监理日报.docx
+
+退出码（v2.0 · 2026-10-17 退出码语义改造）：
+  0 = 渲染成功，17 字段齐全
+  1 = 已渲染但存在缺失字段（成品已写盘，供复查/补填；不可直接转正）
+  2 = 前置缺失（生成内容.json 或基底 docx 不存在 / 参数不足），未渲染
 """
 import sys, os, json, copy
 from datetime import datetime
@@ -139,7 +144,10 @@ def main(day_dir, base_docx, out_override=None):
     json_path = os.path.join(day_dir, ".process", "生成内容.json")
     if not os.path.exists(json_path):
         print(f"未找到 {json_path}，请先确认 Agent 已生成内容并写入 .process/")
-        return
+        return 2
+    if not os.path.exists(base_docx):
+        print(f"未找到基底 docx: {base_docx}")
+        return 2
     with open(json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
@@ -185,11 +193,27 @@ def main(day_dir, base_docx, out_override=None):
     else:
         inserted = 0
 
-    doc.save(out_path)
+    try:
+        doc.save(out_path)
+    except PermissionError:
+        print(f"[错误] 成品被占用，无法写入: {out_path}")
+        print("       处置：关闭 WPS/Word，或用第 3 参另存后再回写正式名（复盘 #54③）")
+        return 2
     os.chmod(out_path, 0o666)
     print(f"输出: {out_path}")
     print(f"缺失字段: {missing if missing else '无'}")
     print(f"插图: {inserted}/{len(pics)}")
+    if missing:
+        print(f"[退出码 1] 缺失 {len(missing)} 个字段，成品已写盘但不可直接转正")
+        return 1
+    elif inserted != len(pics):
+        print(f"[退出码 1] 图片插入 {inserted}/{len(pics)}，有 {len(pics) - inserted} 张未找到文件")
+        return 1
+    return 0
+
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
+    if len(sys.argv) < 3:
+        print("用法：python -P 渲染日报.py 当日目录 基底docx [输出路径]")
+        sys.exit(2)
+    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))

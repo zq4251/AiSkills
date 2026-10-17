@@ -1,0 +1,12 @@
+{
+  "note": "改前脚本（commit 100e127 基线）对沙盒 10/13 同一输入的渲染指纹，作为 #1 回归基准",
+  "input_json": "D:/_daily_v2_sandbox/10月13日/.process/生成内容.json",
+  "base_docx": "D:/_daily_v2_sandbox/10月13日/.process/基底_20261013_渲染前.docx",
+  "fingerprint": {
+    "text_sha1": "bbeb6f9a09ced0a972785fd0772e16d2785e8262",
+    "tables": [[17, 1], [2, 2]],
+    "blips": 4,
+    "paras": 84,
+    "chars": 5340
+  }
+}
