@@ -109,6 +109,10 @@ LAYER_TEMPLATE, LAYER_CHECK, LAYER_SEMANTIC, LAYER_HUMAN, LAYER_TBD = \
 
 GATE_SEM = {
     'A':  (LAYER_CHECK, 'before_publish', '媒体部件数：排版前快照 == 交付件（须传 --before）', 'FAIL 阻断交付'),
+    'A2': (LAYER_CHECK, 'before_publish',
+           '已配对(col3/col5)的当日图片 md5 全部出现在 docx 内嵌媒体中；'
+           '判据只取 match 产物 items，_待补全.json 的 no_bldg/multi_bldg 不算漏插',
+           'FAIL 阻断交付（静默漏插，2026-10-24 实测）'),
     'B':  (LAYER_CHECK, 'before_publish', '逐块标题格式正确且「第 1 页」；页数① == ceil(行数/3)', 'FAIL 阻断交付'),
     'C':  (LAYER_CHECK, 'before_publish', '封面各统计数 == 正文实际条数（兼容两种封面形态）', 'FAIL 阻断交付'),
     'C2': (LAYER_CHECK, 'before_publish', '封面分栋逐组（3#、5# / 6#、9# …）逐组相等', 'FAIL 阻断交付'),
@@ -126,7 +130,10 @@ REVIEW_SEM = {
     # FAIL 级
     'missing_table': (LAYER_CHECK, 'after_render', '明细块存在（当场解析 docx）', 'FAIL 阻断收口'),
     'missing_row': (LAYER_CHECK, 'after_render', '图片落点行存在', 'FAIL 阻断收口'),
-    'img_not_inserted': (LAYER_CHECK, 'after_render', 'col3/col5 图片节点存在', 'FAIL 阻断收口'),
+    # img_not_inserted 已由闸门 A2 在主链覆盖（2026-10-24）：
+    #   判据 = 已配对图片 md5 全部落位于 docx 内嵌媒体。
+    #   review_pics.py 不在主链，其同名检查降为模板层（已吸收），不占主表。
+    'img_not_inserted': (LAYER_TEMPLATE, 'after_render', 'col3/col5 图片节点存在（已由闸门 A2 覆盖）', '已由 A2 覆盖，降层不占主表'),
     'bldg_mismatch': (LAYER_CHECK, 'after_render', '块楼栋 == 图片楼栋', 'FAIL 阻断收口'),
     'landing_lost': (LAYER_CHECK, 'after_render', 'seen 有落点记录 ⇒ 落点必有图', 'FAIL landing_lost 阻断收口'),
     # REVIEW 级

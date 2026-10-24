@@ -6,8 +6,9 @@ gate_deliver.py —— 交付闸门（P8）
       任何一条 FAIL → 拒绝交付，退出码 1。
       「要求模型别乱动」的规则（0% 合规）在此改为机器比对。
 
-断言清单（A–J）：
+断言清单（A–K）：
   A 图片零丢失        —— 排版前后媒体部件数一致（须给 --before 快照）
+  A2 当日新图已落位    —— 已配对(col3/col5)的当日图片必须出现在 docx 内嵌媒体中
   B 两个页数自洽      —— 页数② == Σ页数①；逐块页数① == ceil(行数/3)
   C 封面 = 正文统计    —— 封面合计 == 明细表已整改+未整改（col5有图=已整改）
   D 图片尺寸 6.0×5.0  —— 所有明细表内图片 cx/cy 容差 ±0.12cm
@@ -17,10 +18,18 @@ gate_deliver.py —— 交付闸门（P8）
   H .process 无残留   —— 源目录无过程文件、无 _V 之外的中间态命名
   I 页脚 M 勾稽       —— 页脚「共 M 页」== Σ块页数
   J 无段内 sectPr     —— 文档内段落级 sectPr 必须为 0（>0 即渲染空白页，2026-10-08 根因）
+  K 数据行无表头残留   —— 明细表数据行不得带 tblHeader / 表头底纹
+
+A2 的必要性（2026-10-24 实测）：
+  A 项只保证「排版过程不丢图」，不保证「该插的图都插进来了」。
+  确证实验（沙盒 leaktest）：以 10/23 底稿(70 张)配 10/24 新图(2 张)跑主链，
+  media 70→70、2 张新图一张未进 docx，而 A–K 全 OK 放行 —— 静默漏插。
+  判据只取「已配对」的图（match 产物 items），不取目录全量：
+  _待补全.json 中的 no_bldg / multi_bldg 等本就配不上行，插不进去是正确行为。
 
 退出码：0=全绿放行 / 1=有 FAIL / 2=用法错误
 用法：
-  python gate_deliver.py <清单.docx> [--before <排版前docx>] [--json]
+  python gate_deliver.py <清单.docx> [--before <排版前docx>] [--pics-dir <当日图片目录>] [--json]
 """
 import sys
 import os
@@ -29,6 +38,7 @@ import re
 import json
 import math
 import glob
+import hashlib
 import zipfile
 import argparse
 
@@ -86,6 +96,58 @@ def media_count(path):
         return -1
 
 
+def media_md5s(path):
+    """返回 docx 内 word/media/ 下所有图片部件的 md5 集合。"""
+    out = set()
+    try:
+        with zipfile.ZipFile(path) as z:
+            for n in z.namelist():
+                if n.startswith('word/media/') and not n.endswith('/'):
+                    out.add(hashlib.md5(z.read(n)).hexdigest())
+    except Exception:
+        pass
+    return out
+
+
+def _load_json(p):
+    try:
+        with open(p, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def collect_paired_md5s(day_dir):
+    """收集「已配对」的当日图片 md5（= 应当被插入 docx 的图）。
+
+    依据 match_verify 的产物：
+      _match.json / _match_after.json 的 items[]  = 已配对（col3 整改前 / col5 整改后）
+      _待补全.json                             = 未配对（no_bldg / multi_bldg 等）→ **不算漏插**
+    找不到任何 match 产物时返回 None（表示「无法判定」，由调用方降级为 WARN）。
+    """
+    paired = set()
+    found_any = False
+    bases = [os.path.join(day_dir, ".process"),
+             os.path.join(day_dir, ".process", "run")]
+    for base in bases:
+        for nm in ("_match.json", "_match_after.json"):
+            p = os.path.join(base, nm)
+            if not os.path.isfile(p):
+                continue
+            data = _load_json(p)
+            if not isinstance(data, dict):
+                continue
+            found_any = True
+            for it in data.get("items", []) or []:
+                if not isinstance(it, dict):
+                    continue
+                pic = it.get("pic") or {}
+                h = pic.get("md5")
+                if h:
+                    paired.add(h)
+    return (paired, found_any) if found_any else (None, False)
+
+
 def parse_blocks(doc):
     blocks = []
     pend_p = None
@@ -130,6 +192,8 @@ def main():
     ap = argparse.ArgumentParser(description="安全隐患清单 交付闸门")
     ap.add_argument("docx")
     ap.add_argument("--before", help="排版前的 docx（用于 A 图片零丢失比对）")
+    ap.add_argument("--pics-dir", default=None,
+                    help="当日图片目录（用于 A2 提示；判据本身取自 match 产物）")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--out", help="结果 JSON 落盘路径（默认 .process/raw_gate.json）")
     args = ap.parse_args()
@@ -155,6 +219,32 @@ def main():
     else:
         add("A", "图片零丢失", True,
             "未提供 --before，跳过（建议提供以启用）", level="WARN")
+
+    # ── A2 当日新图已落位（2026-10-24 新增）────────────────────
+    # 根因：A 项只保证「排版不丢图」，不保证「该插的图都插进来了」。
+    #   确证实验（沙盒 leaktest）：底稿 70 张 + 当日新图 2 张跑主链 →
+    #   media 70→70、2 张新图一张未进 docx，而 A–K 全 OK 放行（静默漏插）。
+    # 判据：只取「已配对」的图（match 产物 items）——已配对 = 逻辑上必须落位；
+    #   _待补全.json 的 no_bldg / multi_bldg 等本就配不上行，不算漏插。
+    day_dir = os.path.dirname(os.path.abspath(path))
+    paired, has_match = collect_paired_md5s(day_dir)
+    if not has_match:
+        add("A2", "当日新图已落位", True,
+            "未找到 match 产物（_match.json/_match_after.json），无法判定，跳过",
+            level="WARN")
+    elif not paired:
+        add("A2", "当日新图已落位", True, "当日无已配对图片")
+    else:
+        emb = media_md5s(path)
+        missing = paired - emb
+        if missing:
+            add("A2", "当日新图已落位", False,
+                f"{len(missing)}/{len(paired)} 张已配对图片未出现在 docx 内嵌媒体中"
+                + ("；请确认 pics 步是否执行了 insert_pics" if args.pics_dir is None
+                   else ""))
+        else:
+            add("A2", "当日新图已落位", True,
+                f"{len(paired)} 张已配对图片全部落位")
 
     # ── B 两个页数自洽 ────────────────────────────────────────
     total_pages = 0

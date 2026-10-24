@@ -446,15 +446,21 @@ def do_dedup(d, args):
     return "去重完成（自动备份 + 页码回写）"
 
 
-def do_pics(d, args):
+def pics_dir(d):
+    """定位当日隐患图片目录（隐患图片 / 隐患问题），都没有则返回 None。"""
     root = day_dir(d)
-    pics = None
     for sub in ("隐患图片", "隐患问题"):
         p = os.path.join(root, sub)
         if os.path.isdir(p) and any(os.path.splitext(x)[1].lower() in
                                     ('.jpg', '.jpeg', '.png')
                                     for x in os.listdir(p)):
-            pics = p; break
+            return p
+    return None
+
+
+def do_pics(d, args):
+    root = day_dir(d)
+    pics = pics_dir(d)
     if not pics:
         return "skipped_with_evidence: 无隐患图片目录或目录为空"
     wk = os.path.join(process_dir(d), "run")
@@ -586,6 +592,9 @@ def do_gate(d, args):
             "闸门 A 项需要「排版前快照」before_layout_*.docx，但 .process 内没有；"
             "请先执行 layout 步（不得跳过 A 项比对）")
     cmd = [PY, script, doc, "--out", raw_path(d, "gate"), "--before", before]
+    pd = pics_dir(d)
+    if pd:
+        cmd += ["--pics-dir", pd]
     run(cmd, "交付闸门")
     prune_old(process_dir(d), f"raw_gate_{d.isoformat()}", _round())
     return "闸门全绿，允许交付"
