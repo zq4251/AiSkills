@@ -33,7 +33,8 @@ import argparse
 SKILLS_ROOT = r"C:\Users\张谦\AISkills"
 SKILL_DIR = os.path.join(SKILLS_ROOT, "监理日报自动生成")
 SKILL_MD = os.path.join(SKILL_DIR, "SKILL.md")
-TEMPLATE_DOCX = r"C:/Users/张谦/AISkills_v2/监理日报自动生成/tests/_tmp/tpl_no_material.docx"
+# 2026-11-14：v2.0 worktree 已退役，夹具改为技能内相对路径（同文件随 tests/ 一并回灌）
+TEMPLATE_DOCX = os.path.join(SKILL_DIR, "tests", "_tmp", "tpl_no_material.docx")
 
 EXIT_OK = 0
 EXIT_INCONSISTENT = 1
