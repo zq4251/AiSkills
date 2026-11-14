@@ -1,0 +1,15 @@
+{
+  "_note": "任务模板。复制后把【待填】全部替换为真实路径；segments 数组顺序 = 成品页序。",
+  "output_dir": "C:/Users/张谦/Desktop/【待填：YYYY年M月D日扫描件】",
+  "a4": true,
+  "jobs": [
+    {
+      "name": "【待填：安全监理通知单0NN.pdf】",
+      "expect_pages": 0,
+      "segments": [
+        {"type": "image", "path": "【待填：彩色扫描 JPG/PNG 路径】", "label": "p1"},
+        {"type": "pdf", "path": "【待填：docx2pdf.ps1 转出的电子 PDF】", "from": 2, "to": 2}
+      ]
+    }
+  ]
+}

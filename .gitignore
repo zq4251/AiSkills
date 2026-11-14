@@ -24,6 +24,10 @@ __pycache__/
 # 脚本历史备份
 *.bak_*
 
+# 当日临时备份（*_bak_2026xxxx.md / docx，编辑前的快照）
+*_bak_20*.md
+*_bak_20*.docx
+
 # Word 历史模板备份
 *备份*.docx
 
