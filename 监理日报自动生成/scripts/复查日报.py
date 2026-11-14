@@ -31,6 +31,11 @@ SECTION_ROW = {
     "明日计划分析": (15,),
 }
 
+# R9 区域聚合体例校验（规则 #7.1）的**生效日** —— 早于该日的历史样本豁免。
+# 依据：规则 #7 写于 2026-09-07，但 V1 实测近 8 日（10/20–10/27）8 天里 7 天
+# 退化为「一条一段」；首个真聚合样本为 2026-10-27。故以该日为界，之前样本不追溯。
+REGION_RULE_EFFECTIVE = "2026-10-27"
+
 def parse_input(path):
     sec_counts = {}
     pics = []
@@ -355,6 +360,224 @@ def numbering_report(t):
         rep.append(f"  {label} 编号 {'连续 ✓' if ok else '✗ 异常: ' + str(nums)}")
     return rep
 
+def _item_covered(item, body):
+    """骨架条目是否已在该段正文中落笔（关键词命中法 · 复盘 #52⑤ 口径）。
+
+    做法：取条目中的**实词片段**（中文连续 ≥2 字 + 数字规格），逐个在正文里找。
+    命中**任一**实词片段即视为已落笔 —— 因模型会改写句式（「8#-1 一层挤塑板钢丝网片验收」
+    → 正文「对8-1#女生宿舍一层挤塑板及钢丝网片开展验收，…」），逐字比对必然失败。
+
+    ⚠ 不读图、纯文本比对（禁读图 C-23）。
+    """
+    if not item or not body:
+        return False
+    # 去掉楼栋 token 与常见虚词，只留实词片段
+    t = re.sub(r"[0-9#＃\-－—–、，,。；;：:（）()\[\]【】\s/／]+", " ", item)
+    frags = [f for f in t.split(" ") if len(f) >= 2]
+    if not frags:
+        return False
+    body_norm = re.sub(r"[0-9#＃\-－—–、，,。；;：:（）()\[\]【】\s/／]+", "", body)
+    for f in frags:
+        if f in body_norm:
+            return True
+    # 再试 2 字滑窗（实词被改写时仍能命中）
+    for f in frags:
+        for i in range(len(f) - 1):
+            if len(f[i:i + 2]) >= 2 and f[i:i + 2] in body_norm:
+                return True
+    return False
+
+
+def _day_iso(day_dir):
+    """当日目录 → ISO 日期；失败返回 ''。
+
+    兼容两种目录形态：
+      ① 生产形态  …\\2026年10月\\10月27日   （上级含「YYYY年M月」）
+      ② 沙盒/夹具 …\\10月13日               （上级无年月，取**当年 10 月**）
+    ② 的年份取法：优先自「YYYY年M月」形式的祖先目录找；找不到则用**文件 mtime 的年**，
+    再退 `datetime.date.today().year`。夹具目录名含「M月D日」→ 月日可靠，年份按 mtime。
+    """
+    import re
+    base = os.path.basename(os.path.normpath(day_dir))
+    m = re.fullmatch(r"(\d{1,2})月(\d{1,2})日", base)
+    if not m:
+        return ""
+    mo, dy = int(m.group(1)), int(m.group(2))
+    parent = os.path.basename(os.path.dirname(os.path.normpath(day_dir)))
+    my = re.fullmatch(r"(\d{4})年(\d{1,2})月", parent)
+    if my:
+        return "%04d-%02d-%02d" % (int(my.group(1)), mo, dy)
+    # 形态②：向上找「YYYY年M月」祖先；找不到则用目录 mtime 的年 + 当年
+    p = os.path.dirname(os.path.normpath(day_dir))
+    for _ in range(3):
+        nm = os.path.basename(p)
+        mm = re.fullmatch(r"(\d{4})年(\d{1,2})月", nm)
+        if mm:
+            return "%04d-%02d-%02d" % (int(mm.group(1)), mo, dy)
+        p = os.path.dirname(p)
+    try:
+        import datetime
+        y = datetime.date.fromtimestamp(os.stat(day_dir).st_mtime).year
+    except Exception:
+        y = datetime.date.today().year
+    return "%04d-%02d-%02d" % (y, mo, dy)
+
+
+def region_group_report(t, day_dir):
+    """11 R9 区域聚合体例校验（2026-10-27 新增 · 规则 #7.1）
+
+    背景：规则 #7（2026-09-07）与复盘 #52③ 早已写明「区域聚合 + (1)(2)(3) 子序号」，
+    但**只写在文档里 → 执行退化**：V1 实测近 8 日（10/20–10/27）生产日报的 R9
+    现场巡视段 8 天里 7 天退化为「一条一段 + 楼栋作前缀」，同楼栋连出多段不合并。
+    故此处补**机器校验**（4 项）：
+
+      ① 段头格式      `^\\d+、<区域名>：`（区域名 2–14 字）
+      ② 段内子序号    (1)…(n) 连续、无跳号/重号
+      ③ 每组独立起算  每段子序号须从 (1) 开始（复盘 #52③）
+      ④ 覆盖率        段内条目数 == 预分组骨架该段的条目数（复盘 #53②
+                       「以覆盖率复核为准」；素材 = `region_group.py` 预分组）
+
+    ④ 的素材来自 `region_group.py` 的**同一套**归段逻辑 → 校验与生成同源，
+    不会出现「生成用 A 口径、校验用 B 口径」的假阳性。
+
+    **生效日期**：2026-10-27（含）。此前产出的日报**豁免**本校验 —— 那些样本
+    本就未聚合，若一并拦下会把「新增校验」变成「历史返工」，且 10/13、10/14
+    两个回归夹具（本就未聚合）会恒红。故早于生效日的样本只作陈述、不阻断。
+
+    返回 (报告行 list, 失败项 list)。失败项非空 → 交付闸门不通过。
+    """
+    rep = ["【区域聚合】R9 现场巡视段体例校验"]
+    fails = []
+
+    iso = _day_iso(day_dir)
+    if iso and iso < REGION_RULE_EFFECTIVE:
+        rep.append(f"  ○ 本样本 {iso} 早于规则 #7.1 生效日 {REGION_RULE_EFFECTIVE}"
+                   " → 豁免（历史样本未聚合属既成事实，不阻断）")
+        return rep, fails
+
+    # ── 取 R9 现场巡视段的段列表 ──
+    paras = [p.text.strip() for p in t.rows[9].cells[0].paragraphs if p.text.strip()]
+    sec, segs = None, []
+    for txt in paras:
+        if txt == "现场巡视与验收":
+            sec = "accept"
+            continue
+        if txt in ("二、材料进场", "三、安全巡查"):
+            sec = None
+            continue
+        if sec != "accept":
+            continue
+        m = re.match(r"^(\d+)、([^：:]{2,16})([：:])", txt)
+        if m:
+            segs.append({"序号": int(m.group(1)), "段名": m.group(2),
+                          "正文": txt[m.end():], "全文": txt,
+                          "冒号": m.group(3)})
+            if m.group(3) != "：":
+                fails.append(f"段「{m.group(2)}」段头冒号非全角「：」")
+    if not segs:
+        rep.append("  （R9 现场巡视段无编号段，跳过）")
+        return rep, fails
+
+    # ── ① 段头格式 + ② 子序号连续 + ③ 每组从 (1) 起算 ──
+    for s in segs:
+        subs = [int(x) for x in re.findall(r"\((\d+)\)", s["正文"])]
+        if not subs:
+            fails.append(f"段「{s['段名']}」无 (n) 子序号（规则 #7.1⑤：单项亦加 (1)）")
+            s["子序号"] = []
+            continue
+        s["子序号"] = subs
+        if subs[0] != 1:
+            fails.append(f"段「{s['段名']}」子序号未从 (1) 起算（复盘 #52③）: {subs}")
+        if subs != list(range(1, len(subs) + 1)):
+            fails.append(f"段「{s['段名']}」子序号不连续: {subs}")
+    # 段序号连续（1,2,3…）
+    seg_nums = [s["序号"] for s in segs]
+    if seg_nums != list(range(1, len(seg_nums) + 1)):
+        fails.append(f"区域段序号不连续: {seg_nums}")
+
+    # ── ①b 段名在枚举内 + 段序正确（规则 #7.1①⑥）──
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import region_group as _rg
+        _ORDER = [n for n, _ in _rg.R9_REGION_ORDER]
+        _RANK = {n: i for i, n in enumerate(_ORDER)}
+    except Exception:
+        _ORDER, _RANK = [], {}
+    if _RANK:
+        ranks = []
+        for s in segs:
+            name = s["段名"]
+            if name in _RANK:
+                ranks.append((_RANK[name], name))
+            elif re.match(r"^8-[1-5]#", name) or name.startswith(("8-1#、", "8-3#、")):
+                fails.append(f"8# 区段名应合并为「8#宿舍楼」，实际: {name}")
+            else:
+                fails.append(f"段名不在真源枚举: {name}")
+        rv = [r[0] for r in ranks]
+        if rv != sorted(rv):
+            fails.append("楼栋段序错（应 3#→5#→6#及9#→8#→室外→取样送检→检查会议→其他）: "
+                         + "→".join(r[1] for r in ranks))
+        # 「其他」恒为末段
+        if any(s["段名"] == "其他" for s in segs) and segs[-1]["段名"] != "其他":
+            fails.append("「其他」段应为末段")
+
+    # ── ④ 覆盖率：**软提示 ○（不阻断）**，与 V1 口径一致 ──
+    # ⚠ 覆盖率**无法机器 1:1 对账**：① 一行 input 可拆成多个 (n) 子项
+    # （10/27 实况：3#教学楼 骨架 2 行 → 正文 3 子项，因一行含两项验收）；
+    # ② 多行可合并为 1 条（会议类，9/22「其他」段实况）；
+    # ③ 模型改写句式后关键词可能不命中 → **不得作硬性阻断**（V1 结论，复盘 #53②
+    # 「以覆盖率复核为准」＝人工复核）。故本项只出 ○ 提示，由 Agent/人工逐行复核。
+    # 本方增量：用 `region_group.py` 的**预分组骨架**做逐条关键词命中（复盘 #52⑤ 口径），
+    # 比「计数对比」更能指出**具体漏哪条**，但仍**不阻断**。
+    cov_notes = []
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import region_group as _rg
+        sk = _rg.build_skeleton(day_dir)
+        skeleton = sk["区域预分组"]
+    except Exception as e:
+        rep.append(f"  ○ 覆盖率跳过（预分组不可用: {type(e).__name__}）")
+        skeleton = None
+
+    if skeleton is not None:
+        body_by_seg = {s["段名"]: s["全文"] for s in segs}
+        for name, items in skeleton.items():
+            body = body_by_seg.get(name)
+            if body is None:
+                cov_notes.append(f"预分组段「{name}」在正文中未见（{len(items)} 条待人工确认是否落笔）")
+                continue
+            for it in items:
+                if not _item_covered(it, body):
+                    cov_notes.append(f"段「{name}」未命中骨架条目: {it[:26]}")
+        for s in segs:
+            if s["段名"] not in skeleton:
+                cov_notes.append(f"正文段「{s['段名']}」不在预分组骨架内（段名或归属需人工复核）")
+        if cov_notes:
+            rep.append("  ○ 覆盖率提示 %d 项（不阻断，须人工复核）：" % len(cov_notes))
+            for c in cov_notes[:8]:
+                rep.append("     - " + c)
+            if len(cov_notes) > 8:
+                rep.append("     ... 其余 %d 项省略" % (len(cov_notes) - 8))
+        else:
+            rep.append("  ○ 覆盖率：骨架条目全部在对应段命中 ✓（仅供参考，不阻断）")
+
+    # ── 报告 ──
+    for s in segs:
+        subs = s.get("子序号")
+        rep.append("  %d、%s：%s" % (
+            s["序号"], s["段名"],
+            ("子序号 " + "、".join("(%d)" % x for x in subs)) if subs else "✗ 无子序号"))
+    if not fails:
+        rep.append("  段头格式/全角冒号/段号连续/段名枚举/段序/子序号连续/每组从(1)起算 全部符合 ✓")
+    else:
+        rep.append("  ✗ %d 项：" % len(fails))
+        for f in fails[:12]:
+            rep.append("   - " + f)
+        if len(fails) > 12:
+            rep.append("   ... 其余 %d 项省略" % (len(fails) - 12))
+    return rep, fails
+
+
 def filename_report(t):
     """8 文件名引用检查：对外不暴露内部名。返回报告行。"""
     r12 = t.rows[12].cells[0].text
@@ -497,6 +720,16 @@ def main(day_dir):
         if in_n == 0:
             continue
         out_n = sum(len(cell_paras(t.rows[ri].cells[0])) for ri in rows)
+        # 【2026-10-27 修复 · 复盘 #53② + V1 对齐】R9 改「区域行 +(n) 条目」叙述排版后，
+        # 同一区域多条验收合并进 1 段，**段数天然 < input 条数**（10/27 实证 25 条 → 20 段），
+        # 原判据 `out_n >= in_n` 会**恒报 ✗** —— 与复盘 #53②「该 ✗ 不阻断，以覆盖率
+        # 复核为准」冲突，且文档说不阻断、脚本却 exit 1（文档与脚本打架）。
+        # → 判据改为「(n) 条目数 + 材料条目行数」，与原段数取大（V1 同口径）。
+        if sec == "监理工作情况":
+            r9txt = "".join(t.rows[ri].cells[0].text for ri in rows)
+            n_paren = len(re.findall(r"[（(]\d+[)）]", r9txt))
+            n_mat = len(re.findall(r"^\d+、.{2,20}?入场验收：", r9txt, re.M))
+            out_n = max(out_n, n_paren + n_mat)
         ok = out_n >= in_n
         if not ok:
             count_fail.append(sec)
@@ -659,6 +892,10 @@ def main(day_dir):
     rep.extend(fn_rep)
     fn_fail = [x for x in fn_rep if "✗" in x]
 
+    # 11 R9 区域聚合体例（2026-10-27 新增 · 规则 #7.1）
+    rg_rep, rg_fail = region_group_report(t, day_dir)
+    rep.extend(rg_rep)
+
     # 10 质量问题闭环延续检查（软检查：启发式，不阻断——昨日问题今日无进展属正常）
     rep.extend(quality_carryover_report(t, day_dir))
 
@@ -679,6 +916,7 @@ def main(day_dir):
     if num_fail: hard.append(f"编号异常({len(num_fail)}处)")
     if fn_fail: hard.append(f"文件名引用异常({len(fn_fail)}处)")
     if fm_fail: hard.append(f"填入模式违规({len(fm_fail)}处)")
+    if rg_fail: hard.append(f"区域聚合体例不符({len(rg_fail)}处)")
     rep.append("=" * 46)
     rep.append(f"【结论】{'全部通过，可交付' if not hard else '✗ 硬性项未过：' + '、'.join(hard)}")
     rep.append("=" * 46)
