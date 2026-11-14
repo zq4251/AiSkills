@@ -1,0 +1,19 @@
+{
+ "note": "改前脚本对沙盒 10/14 同一输入的渲染指纹，作为 #3 T3 回归基准",
+ "fingerprint": {
+  "text_sha1": "74fa5e1468000cc087caf914b9f0da5a2aab93bd",
+  "tables": [
+   [
+    17,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "blips": 4,
+  "paras": 82,
+  "chars": 5494
+ }
+}
