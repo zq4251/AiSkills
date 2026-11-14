@@ -17,13 +17,13 @@
 | 　└ 规则 | 文件名后缀 `_闭环` 为唯一真值，兼容历史 `_闭合`，**弃用 `_后`** | |
 | **整改状态** —— 某行是否已整改 | `隐患图片映射插入/scripts/review_pics.py` | `review_pics.py <docx> --match <_match.json>` |
 | 　└ 规则 | col5（整改后照片）有图 = 已整改；无图 = 未整改 | |
-| **质量安全分流** —— 区分「质量问题」（不属安全隐患清单）与「安全问题」 | `隐患图片映射插入/scripts/match_verify.py` | `check_keywords.py（周检）` |
+| **质量安全分流** —— 区分「质量问题」（不属安全隐患清单）与「安全问题」 | `隐患图片映射插入/scripts/match_verify.py::l0_classify` | `check_keywords.py（周检）` ｜ 四词表，**penalty（安全帽/安全带/多孔插板）优先级最高 → 直接处罚、不进清单** |
 | **楼栋顺序** —— 明细块在文档中的固定排列次序 | `隐患图片映射插入/scripts/insert_pics.py::BUILDING_ORDER` | `grep BUILDING_ORDER insert_pics.py` |
 | 　└ 规则 | 3# → 5# → 8-1 → 8-2 → 8-3 → 8-4 → 8-5 → 6# → 9# → 室外及其他区域 | |
 | **格式规范** —— 清单 docx 的版式硬约束 | `安全隐患排版修改/layout_v3.py` | `unify_pics.py <docx> / layout_v3.py <docx>` |
 | **页数** —— ①标题段「第1页/共N页」（N=ceil(块行数/3)，第1页恒为1）；②页脚「共M页」（M=Σ页数①） | `安全隐患清单流水线-10月版/scripts/page_mark.py` | `page_mark.py <清单.docx> --verify` |
 | 　└ 规则 | 页数② == Σ页数①（机器勾稽） | |
-| **交付闸门** —— 交付前的机器断言集合（A–K 共 12 项），全绿才放行 | `安全隐患清单流水线-10月版/scripts/gate_deliver.py` | `gate_deliver.py <清单.docx> --before <排版前快照>` |
+| **交付闸门** —— 交付前的机器断言集合（A–L 共 13 项），全绿才放行 | `安全隐患清单流水线-10月版/scripts/gate_deliver.py` | `gate_deliver.py <清单.docx> --before <排版前快照>` |
 | **检查点** —— 「产出物该长什么样」的规范性判据集合（与「隐患知识库」严格分离） | `检查点清单.xlsx` | `python _lib/gen_checklist.py` |
 | **隐患知识库** —— 「世界上有哪些隐患」的领域知识（与「检查点」不同表） | `D:/项目/黄石二中/监理日志/隐患库/隐患知识库_v3.0.csv` | `match_fill.py <docx>` |
 | **items契约** —— 模型产出的 items.json 在写入 docx 之前必须满足的断言 | `_lib/check_items.py::validate` | `python _lib/check_items.py --items <items.json> --docx <docx>` |

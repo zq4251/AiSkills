@@ -3,12 +3,13 @@
 """
 隐患图片映射插入 · 词表二次核对脚本
 
-检查三张词表（quality_strong / quality_weak / safety）：
+检查四张词表（penalty / quality_strong / quality_weak / safety）：
   1. 表内无重复词
   2. 跨表无完全重复词
   3. 跨表无「子串包含」混杂（如 safety 的"堆放" 与 quality 的"堆放不齐"）
      —— 防 kw 同时命中多表导致判定冲突
-  4. 强拦截 ∩ safety = 空（最严格约束）
+  4. 强拦截 ∩ safety = 空；penalty ∩ safety = 空；penalty ∩ 强拦截 = 空
+     （penalty 为最高优先级：一旦与放行表重叠，安全帽/安全带会被静默放回清单）
   5. 空词 / 空白词剔除
 输出核对报告；发现混杂词直接报错（exit 1）。
 
@@ -19,7 +20,7 @@ import argparse
 import os
 import sys
 
-KEYWORD_FILES = ['quality_strong.txt', 'quality_weak.txt', 'safety.txt']
+KEYWORD_FILES = ['penalty.txt', 'quality_strong.txt', 'quality_weak.txt', 'safety.txt']
 
 
 def load_words(path):
@@ -84,12 +85,21 @@ def main():
             elif sub_contains(w2, w1):
                 problems.append(f'跨表子串混杂: {fn2} 的 "{w2}" 是 {fn1} 的 "{w1}" 的子串')
 
-    # 4. 强拦截 ∩ safety = 空
+    # 4. 强拦截 ∩ safety = 空；penalty 与放行/拦截表均须无交集
     strong = set(tables['quality_strong.txt'])
     safety = set(tables['safety.txt'])
+    penalty = set(tables['penalty.txt'])
     overlap = strong & safety
     if overlap:
         problems.append(f'强拦截 ∩ 安全表 非空: {sorted(overlap)}')
+    ov_pen_safe = penalty & safety
+    if ov_pen_safe:
+        problems.append(f'直接处罚表 ∩ 安全表 非空（会静默放回清单）: {sorted(ov_pen_safe)}')
+    ov_pen_strong = penalty & strong
+    if ov_pen_strong:
+        problems.append(f'直接处罚表 ∩ 强拦截表 非空（判定冲突）: {sorted(ov_pen_strong)}')
+    if not penalty:
+        problems.append('penalty.txt 未读到任何词（直接处罚拦截将完全失效）')
 
     # 5. 空/空白词
     for fn, words in tables.items():
@@ -108,7 +118,7 @@ def main():
             print(f'  - {p}')
         sys.exit(1)
     else:
-        print('✅ 全部通过：无重复、无跨表混杂、强拦截与安全表无交集')
+        print('✅ 全部通过：无重复、无跨表混杂、直接处罚表与放行/拦截表均无交集')
         # 打印各表内容供人工复核
         for fn in KEYWORD_FILES:
             print(f'\n[{fn}]')

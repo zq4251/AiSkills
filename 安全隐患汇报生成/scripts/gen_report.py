@@ -154,6 +154,107 @@ def add_table(doc, headers, rows):
     return t
 
 
+def _find_penalty_json(docx_path, explicit=None):
+    """定位处罚明细 JSON（由 隐患图片映射插入/scripts/penalty_archive.py 产出）。
+
+    查找顺序：
+      1) --penalty-json 显式指定
+      2) <docx父目录>/处罚单/处罚单明细.json（2026-10-30 起的主口径）
+      3) <docx父目录>/处罚转办/处罚转办明细.json 及 <docx父目录>/处罚转办/<tag>/处罚转办明细.json（旧口径兼容）
+      4) 上述 glob 中最新一份
+    返回 (path, payload) 或 (None, None)。
+    """
+    if explicit:
+        if not os.path.exists(explicit):
+            print('[gen_report] ⚠ --penalty-json 指定的文件不存在: %s' % explicit)
+            return None, None
+        with open(explicit, encoding='utf-8') as f:
+            return explicit, json.load(f)
+
+    base = os.path.dirname(os.path.abspath(docx_path))
+    direct = os.path.join(base, '处罚单', '处罚单明细.json')
+    if os.path.exists(direct):
+        with open(direct, encoding='utf-8') as f:
+            return direct, json.load(f)
+
+    m = re.search(r'(\d{4})[年\-]?(\d{1,2})[月\-]?(\d{1,2})', os.path.basename(docx_path))
+    if m:
+        tag = '%s%s%s' % (m.group(1), m.group(2).zfill(2), m.group(3).zfill(2))
+        p = os.path.join(base, '处罚转办', tag, '处罚转办明细.json')
+        if os.path.exists(p):
+            with open(p, encoding='utf-8') as f:
+                return p, json.load(f)
+
+    cands = sorted(glob.glob(os.path.join(base, '处罚转办', '**', '处罚转办明细.json'), recursive=True),
+                   key=os.path.getmtime)
+    if not cands:
+        return None, None
+    with open(cands[-1], encoding='utf-8') as f:
+        return cands[-1], json.load(f)
+
+
+def append_penalty_annex(doc, P):
+    """在汇报末尾追加「附：拟处罚事项明细」表。
+
+    依据：2026-10-30 张谦裁定 —— 安全帽 / 安全带 / 违规插座 属直接处罚类，
+    不进隐患销项清单；此处单列明细供开具处罚通知单。
+    返回写入行数（0 = 未追加）。
+    """
+    items = (P or {}).get('items') or []
+    if not items:
+        return 0
+    groups = P.get('groups') or []
+    total = P.get('total_amount') or 0
+    locked = bool(P.get('amount_locked'))
+
+    add_para(doc, '')
+    add_heading(doc, '附：拟处罚事项明细（安全帽／安全带／违规用电）', size=14)
+    add_para(doc,
+             '下列事项按《黄石二中新校区建设项目施工管理违约处罚实施细则》直接处罚口径单列，'
+             '不计入上表隐患销项台账；描述取自现场照片文件名与检查记录原文。',
+             size=11)
+
+    rows = []
+    for i, it in enumerate(items, 1):
+        loc = (it.get('bldg') or '【待填】') + ((' ' + it['floor']) if it.get('floor') else '')
+        clause = ('第 %s 条' % it['clause']) if it.get('clause') not in (None, '', '【待填】') else '【待填】'
+        basis = it.get('basis') or ''
+        if it.get('unit_price') is None:
+            price = '【待填】'
+            sub = '【待填】'
+        else:
+            price = '%.0f 元/%s' % (it['unit_price'], basis.replace('元/', '') or '项')
+            sub = '%.0f 元' % (it['unit_price'] * int(it.get('count') or 1))
+        photo = it.get('filename') or ''
+        if not photo and it.get('dst'):
+            photo = os.path.basename(it['dst'])
+        if not photo:
+            photo = '【待填】'
+        desc = (it.get('desc') or '【待填】')
+        if it.get('note'):
+            desc = '%s（%s）' % (desc, it['note'])
+        rows.append([str(i), loc, desc, clause, price, sub, photo])
+    add_table(doc, ['序号', '楼栋／部位', '违规事实', '建议条款', '计罚口径', '建议金额', '照片'],
+              rows)
+
+    parts = []
+    for g in groups:
+        if g.get('amount') is None:
+            parts.append('%s %d 项（条款待援引，金额【待填】）' % (g['family'], g['count']))
+        else:
+            parts.append('%s 第%s条 %s %d 项，计 %.0f 元' % (
+                g['family'], g.get('clause') or '【待填】', g.get('basis') or '', g['count'], g['amount']))
+    tail = '；'.join(parts)
+    if locked and total == 0:
+        tail += '。金额合计【待填】，待总监援引条款后核定'
+    elif locked:
+        tail += '。可确定金额合计 %.0f 元，【待填】项待总监核定后并入' % total
+    else:
+        tail += '。合计 %.0f 元' % total
+    add_para(doc, '汇总：%s。照片已归集至「处罚单」文件夹，文件名与上表一致。' % tail, size=11)
+    return len(rows)
+
+
 def clean_building_report(br):
     """兜底清洗：去 markdown # 前缀、去冗余『问题：』标签、去任何残留括号。"""
     br = re.sub(r'^#\s*', '', br, flags=re.M)
@@ -256,6 +357,10 @@ def main():
     ap.add_argument('--template', default=None, help='每日汇报模板路径（默认 07-situation-report/模板/每日汇报模板_v1.md）')
     ap.add_argument('--template-docx', default=None,
                     help='汇报 docx 底稿模板路径（默认 07-situation-report/模板/安全隐患汇报模板_v1.docx）')
+    ap.add_argument('--penalty-json', default=None,
+                    help='处罚转办明细 JSON（默认自动探测 <docx父目录>/处罚转办/<日期>/处罚转办明细.json）')
+    ap.add_argument('--no-penalty', action='store_true',
+                    help='不追加「附：拟处罚事项明细」段（默认有条目即追加）')
     args = ap.parse_args()
 
     # 阶段护栏（2026-08-15）：汇报前必须已跨日去重（双保险：统计 JSON 生成时已拦过一次）
@@ -422,6 +527,16 @@ def main():
 
     out = os.path.join(os.path.dirname(os.path.abspath(args.docx)),
                        '安全隐患汇报_%s.docx' % today.strftime('%Y%m%d'))
+
+    # 附：拟处罚事项明细（2026-10-30 张谦要求；无条目则不追加）
+    if not args.no_penalty:
+        ppath, P = _find_penalty_json(args.docx, args.penalty_json)
+        n_pen = append_penalty_annex(doc, P)
+        if n_pen:
+            print("[gen_report] 处罚明细附录: %d 行 <- %s" % (n_pen, ppath))
+        else:
+            print("[gen_report] 处罚明细附录: 无（未找到明细或条目为 0）")
+
     doc.save(out)
     print("SAVED ->", out)
     print("total=%d done=%d undone=%d new=%d zero=%s" % (total, done, undone, new, zero))

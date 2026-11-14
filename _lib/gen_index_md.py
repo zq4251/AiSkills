@@ -15,7 +15,7 @@ import datetime
 import os
 import sys
 
-ROOT = os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills')
+ROOT = os.environ.get('AISKILLS_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def main():
@@ -54,7 +54,7 @@ def main():
         '页数': 'page_mark.py <清单.docx> --verify',
         '交付闸门': 'gate_deliver.py <清单.docx> --before <排版前快照>',
         '检查点': 'python _lib/gen_checklist.py',
-        '隐患知识库': 'match_fill.py <docx>',
+        '隐患知识库': 'match_fill.py <docx> / audit_kb_coverage.py --dir <月目录> --limit 20',
         'items契约': 'python _lib/check_items.py --items <items.json> --docx <docx>',
     }
     for k, v in d.get('concepts', {}).items():

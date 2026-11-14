@@ -6,21 +6,27 @@
 输入：scan_pics.py 输出的 _scan.json
 职责：
   1. 为每张图片锁定目标 (块, 行)：**纯文件名文本**（禁读图，见 §0启动契约.md 判例 C-23）
-  2. 安全校验：L0 问题性质（质量类拦截）/ L1 楼栋归属 / L2 楼层一致 / L3 关键字印证
-  3. 输出 _match.json（可插入项）+ _待补全.json（冲突/无法定位项）
+  2. 安全校验：L0 问题性质（直接处罚拦截 / 质量类拦截）/ L1 楼栋归属 / L2 楼层一致 / L3 关键字印证
+  3. 输出 _match.json（可插入项）+ _待补全.json（冲突/无法定位项）+ _处罚转办.json（直接处罚项）
 
-L0 词表：keywords/ 目录三文件（quality_strong / quality_weak / safety），
+L0 词表：keywords/ 目录四文件（penalty / quality_strong / quality_weak / safety），
          本地可复用可自增，改动后跑 check_keywords.py 复核防混杂。
+
+L0 判定优先级（2026-10-30 张谦裁定新增 penalty）：
+    penalty > quality_strong > quality_weak > safety > unknown
+    命中 penalty → **不进清单**（不立行、不填整改要求、不插 col5），
+                    单独落 _处罚转办.json，交 监理处罚通知单 skill 出单（仅照片+文字描述）。
 
 用法：
     python match_verify.py --scan <workdir>/_scan.json [--workdir DIR] [--keywords DIR]
 输出：
-    <workdir>/_match.json, <workdir>/_待补全.json
+    <workdir>/_match.json, <workdir>/_待补全.json, <workdir>/_处罚转办.json
 """
 import argparse
 import json
 import os
 import re
+from datetime import datetime
 
 # 隐患问题关键词（L3 关键字印证用；命中任一即认为图片与行内容相关）
 HAZARD_KEYWORDS = [
@@ -34,20 +40,34 @@ HAZARD_KEYWORDS = [
     '外架', '屋面', '基坑', '地下室',
 ]
 
-# L0 词表缓存（加载 keywords/ 目录三文件）
+# 直接处罚类「族」映射（2026-10-30 张谦裁定）
+# 词表见 keywords/penalty.txt；条款与单价来源 = 监理处罚通知单/SKILL.md「处罚条款来源」
+# manual_clause_required=True → 细则无直接对应条款，条款/金额由总监援引，一律留【待填】
+PENALTY_FAMILIES = [
+    # (族名, 该族命中词, 建议条款号, 建议单价(元), 计罚口径, 是否需人工援引条款)
+    ('安全帽', {'安全帽', '未戴安全帽', '未佩戴安全帽', '不戴安全帽', '帽带未系', '帽带未扣'},
+     '26', 200.0, '元/人', False),
+    ('安全带', {'安全带', '未系安全带', '未佩戴安全带', '未挂安全带'},
+     '47', 500.0, '元/处', False),
+    ('多孔插板', {'多孔插板', '插排', '排插', '拖线板', '多孔插座'},
+     None, None, '', True),
+]
+
+# L0 词表缓存（加载 keywords/ 目录四文件）
 _L0_CACHE = None
 
 
 def load_keywords(kw_dir: str = None) -> dict:
-    """加载 L0 词表。返回 {strong: [...], weak: [...], safety: [...]}。"""
+    """加载 L0 词表。返回 {penalty/strong/weak/safety: [...]}。"""
     global _L0_CACHE
     if _L0_CACHE is not None:
         return _L0_CACHE
     if kw_dir is None:
         kw_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'keywords')
     kw_dir = os.path.abspath(kw_dir)
-    result = {'strong': [], 'weak': [], 'safety': []}
+    result = {'penalty': [], 'strong': [], 'weak': [], 'safety': []}
     mapping = {
+        'penalty.txt': 'penalty',
         'quality_strong.txt': 'strong',
         'quality_weak.txt': 'weak',
         'safety.txt': 'safety',
@@ -63,17 +83,35 @@ def load_keywords(kw_dir: str = None) -> dict:
     return result
 
 
+def penalty_family(hits) -> dict:
+    """按命中词定族。长词优先定族，其余命中并入 all_hits 供人工辨识。"""
+    fam = None
+    for name, words, clause, price, basis, manual in PENALTY_FAMILIES:
+        if set(hits) & words:
+            fam = {'family': name, 'clause': clause, 'amount': price,
+                   'basis': basis, 'manual_clause_required': manual}
+            break
+    return fam
+
+
 def l0_classify(pic) -> dict:
     """
     L0 问题性质校验：判断图片描述的隐患是否属安全类。
-    返回 {level: 'safe'|'quality_strong'|'quality_weak'|'unknown', hits: [...]}
+    返回 {level: 'penalty'|'safe'|'quality_strong'|'quality_weak'|'unknown', hits: [...]}
+    penalty 为最高优先级：安全帽 / 安全带 / 多孔插板 → 直接处罚，不进清单。
     """
     kw = pic.get('kw') or ''
     kws = load_keywords()
+    penalty_hits = [w for w in kws['penalty'] if w in kw]
     strong_hits = [w for w in kws['strong'] if w in kw]
     weak_hits = [w for w in kws['weak'] if w in kw]
     safety_hits = [w for w in kws['safety'] if w in kw]
 
+    # 直接处罚类最高优先级（2026-10-30 裁定：不再列入隐患整改）
+    if penalty_hits:
+        # 长词优先：定族用最长命中词，避免「安全带」被「安全帽」类误并
+        penalty_hits.sort(key=len, reverse=True)
+        return {'level': 'penalty', 'hits': penalty_hits}
     # 强拦截优先
     if strong_hits:
         return {'level': 'quality_strong', 'hits': strong_hits}
@@ -211,6 +249,7 @@ def main():
     ap.add_argument('--out-match', default=None, help='输出 _match.json 路径')
     ap.add_argument('--out-pending', default=None, help='输出 _待补全.json 路径')
     ap.add_argument('--out-match-after', default=None, help='输出 _match_after.json 路径（整改后图配对）')
+    ap.add_argument('--out-penalty', default=None, help='输出 _处罚转办.json 路径（直接处罚类）')
     args = ap.parse_args()
 
     # 指定词表目录则强制重载
@@ -231,6 +270,7 @@ def main():
 
     matched = []
     pending = []
+    penalty_items = []   # 直接处罚类（安全帽/安全带/多孔插板）→ 不进清单，转处罚转办
     used_rows = set()  # 每张图只占一行
     after_pics = []   # 整改后图（_闭合）单独收集，次轮配对
     matched_index = {}  # (bldg, stem_key) → (bi, ri) 原图落点索引（同名配对用）
@@ -240,8 +280,31 @@ def main():
         if pic.get('is_after'):
             after_pics.append(pic)
             continue
-        # 0. L0 问题性质校验（质量类拦截）——最高优先级
+        # 0. L0 问题性质校验——最高优先级
+        #    0a. 直接处罚类（安全帽/安全带/多孔插板）：不进清单、不进待补全，转处罚转办
         l0 = l0_classify(pic)
+        if l0['level'] == 'penalty':
+            fam = penalty_family(l0['hits']) or {}
+            stem = re.sub(r'\.(jpg|jpeg|png|bmp|heic)$', '',
+                          pic.get('filename') or '', flags=re.I)
+            stem = re.sub(r'[_\-\s]*(闭环|闭合)$', '', stem)
+            penalty_items.append({
+                'filename': pic.get('filename'),
+                'path': pic.get('path'),
+                'md5': pic.get('md5'),
+                'bldg': pic.get('bldg') or '',
+                'floor': pic.get('floor') or '',
+                'kw': pic.get('kw') or '',
+                'desc': stem,               # 文字描述 = 文件名文本（禁读图，C-23）
+                'hits': l0['hits'],
+                'family': fam.get('family'),
+                'suggest_clause': fam.get('clause') or '【待填】',
+                'suggest_amount': fam.get('amount'),
+                'amount_basis': fam.get('basis') or '',
+                'manual_clause_required': bool(fam.get('manual_clause_required', True)),
+            })
+            continue
+        #    0b. 质量类拦截
         if l0['level'] == 'quality_strong':
             pending.append({
                 'pic': pic,
@@ -348,6 +411,28 @@ def main():
     with open(out_pending, 'w', encoding='utf-8') as f:
         json.dump(pending, f, ensure_ascii=False, indent=2)
 
+    # ---- 直接处罚类转办产物（2026-10-30 张谦裁定）----
+    # 清单侧零出现；处罚侧只呈现照片 + 文字描述，不写整改要求。
+    out_penalty = args.out_penalty or os.path.join(workdir, '_处罚转办.json')
+    fam_count = {}
+    for it in penalty_items:
+        fam_count[it['family'] or '未归类'] = fam_count.get(it['family'] or '未归类', 0) + 1
+    with open(out_penalty, 'w', encoding='utf-8') as f:
+        json.dump({
+            'generated': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'scan': os.path.abspath(args.scan),
+            'rule': 'penalty_direct · 2026-10-30 张谦裁定（不追溯历史清单，仅当日生效）',
+            'count': len(penalty_items),
+            'families': fam_count,
+            'items': penalty_items,
+        }, f, ensure_ascii=False, indent=2)
+    print(f'[match_verify] 直接处罚类（不进清单）: {len(penalty_items)} 张 '
+          f'{fam_count if fam_count else ""}')
+    for it in penalty_items:
+        tag = '【条款待援引】' if it['manual_clause_required'] else \
+            f"建议第{it['suggest_clause']}条 {it['suggest_amount']:.0f}{it['amount_basis']}"
+        print(f'  ⚡ {it["filename"]} → {it["family"]} {tag}')
+
     # ---- 次轮：整改后图（_闭合）配对 col5 ----
     # 方式B 序号配对：seq_num 非空 → 该楼块内扫 col0 序号==seq
     # 方式A 同名配对：查原图落点索引 matched_index[(bldg, stem_key)]
@@ -434,7 +519,7 @@ def main():
         print(f'  ✓ {m["pic"]["filename"]} → {m["block_name"]} 行{m["row_idx"]} col5 [{m["pair_type"]}]{tag}')
     for p in pending_after:
         print(f'  ✗ {p["pic"]["filename"]} [{p["reason"]}] {p["msg"]}')
-    print(f'[match_verify] 输出: {out_match} / {out_pending} / {out_match_after}')
+    print(f'[match_verify] 输出: {out_match} / {out_pending} / {out_match_after} / {out_penalty}')
 
 
 if __name__ == '__main__':

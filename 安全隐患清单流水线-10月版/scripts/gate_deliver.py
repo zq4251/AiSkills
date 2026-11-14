@@ -13,7 +13,7 @@ gate_deliver.py —— 交付闸门（P8）
   D 图片尺寸 6.0×5.0  —— 所有明细表内图片 cx/cy 容差 ±0.12cm
   E 明细结构合规      —— 每块 6 列、表头行 tblHeader=True、序号连续
   F 无残留占位符      —— 全文（含页眉页脚）无 {{ }} / 【待填】残留（可白名单）
-  G 楼栋顺序合规      —— 按固定序 3#→5#→8-1→8-2→8-3→8-4→8-5→6#/9#→室外
+  G 楼栋顺序合规      —— 按固定序 3#→5#→8-1→8-2→8-3→8-4→8-5→6#/9#→连廊→室外
   H .process 无残留   —— 源目录无过程文件、无 _V 之外的中间态命名
   I 页脚 M 勾稽       —— 页脚「共 M 页」== Σ块页数
   J 无段内 sectPr     —— 文档内段落级 sectPr 必须为 0（>0 即渲染空白页，2026-10-08 根因）
@@ -30,6 +30,7 @@ import json
 import math
 import glob
 import zipfile
+import hashlib
 import argparse
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
@@ -46,10 +47,10 @@ PIC_W_CM, PIC_H_CM, PIC_TOL = 6.0, 5.0, 0.12
 
 # 固定楼栋顺序（用户确认；运动场归入「室外及其他区域」）
 FIXED_ORDER = ["3#", "5#", "8-1", "8-2", "8-3", "8-4", "8-5", "6#", "9#",
-               "室外", "运动场", "地下室"]
+               "连廊", "室外", "运动场", "地下室"]
 
 PM_RE = re.compile(r'第\s*(\d+)\s*页\s*/\s*共\s*(\d+)\s*页')
-TITLE_RE = re.compile(r'^楼栋：(.+?)' + SEP + r'日期：(\d{4}年\d{1,2}月\d{1,2}日)')
+TITLE_RE = re.compile(r'^楼栋：([^\u3000]+)')
 
 # 占位符残留（白名单：术语豁免）
 PLACEHOLDER_PAT = re.compile(r'\{\{.*?\}\}|【待填】|【待补】')
@@ -84,6 +85,117 @@ def media_count(path):
                         if n.startswith('word/media/') and not n.endswith('/')])
     except Exception:
         return -1
+
+
+# ── A2 支撑（2026-11-01 从 v2.0 移植）───────────────────────────
+def media_md5s(path):
+    """返回 docx 内 word/media/ 下所有图片部件的 md5 集合。"""
+    out = set()
+    try:
+        with zipfile.ZipFile(path) as z:
+            for n in z.namelist():
+                if n.startswith('word/media/') and not n.endswith('/'):
+                    out.add(hashlib.md5(z.read(n)).hexdigest())
+    except Exception:
+        pass
+    return out
+
+
+def _load_json(p):
+    try:
+        with open(p, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def collect_paired_md5s(day_dir):
+    """收集「已配对」的当日图片：{md5: 文件名}（= 逻辑上必须被插入 docx 的图）。
+
+    依据 match_verify 产物：
+      `.process/run/_match.json` / `_match_after.json` 的 `items[]` = 已配对
+      `_待补全.json` = 未配对（no_bldg / multi_bldg / no_free_row 等）→ **不算漏插**
+    无任何 match 产物时返回 (None, False)，由调用方降级为 WARN（不假绿不误伤）。
+    """
+    paired = {}
+    found_any = False
+    bases = [os.path.join(day_dir, ".process"),
+             os.path.join(day_dir, ".process", "run")]
+    for base in bases:
+        for nm in ("_match.json", "_match_after.json"):
+            p = os.path.join(base, nm)
+            if not os.path.isfile(p):
+                continue
+            data = _load_json(p)
+            if not isinstance(data, dict):
+                continue
+            found_any = True
+            for it in data.get("items", []) or []:
+                if not isinstance(it, dict):
+                    continue
+                pic = it.get("pic") or {}
+                h = pic.get("md5")
+                if h:
+                    paired[h] = pic.get("filename") or ""
+    return (paired, True) if found_any else (None, False)
+
+
+def media_items(path):
+    """docx 内 word/media/ 部件字节列表（供像素级复核）。"""
+    out = []
+    try:
+        with zipfile.ZipFile(path) as z:
+            for n in z.namelist():
+                if n.startswith('word/media/') and not n.endswith('/'):
+                    out.append(z.read(n))
+    except Exception:
+        pass
+    return out
+
+
+def _gray_vec(data, size=(64, 48)):
+    """解码 → 灰度 → 固定尺寸；PIL/numpy 缺失时返回 None（复核自动跳过）。"""
+    try:
+        from PIL import Image
+        import numpy as np
+        im = Image.open(io.BytesIO(data)).convert('L').resize(size, Image.BILINEAR)
+        return np.asarray(im, dtype='float32')
+    except Exception:
+        return None
+
+
+def pixel_present(src_path, media_bytes, thresh=6.0):
+    """像素级同图判定（抗 WPS 另存重编码）。同图 MAD 实测 0.4~0.5、异图 20~50。"""
+    try:
+        data = open(src_path, 'rb').read()
+    except OSError:
+        return False
+    s = _gray_vec(data)
+    if s is None:
+        return False
+    for b in media_bytes:
+        m = _gray_vec(b)
+        if m is None or m.shape != s.shape:
+            continue
+        if float(abs(m - s).mean()) < thresh:
+            return True
+    return False
+
+
+def _find_pic(day_dir, fn):
+    """在当日 隐患图片/ 下递归定位文件（含子目录）。"""
+    if not fn:
+        return None
+    for sub in ("隐患图片", "隐患问题", "图片"):
+        root = os.path.join(day_dir, sub)
+        if not os.path.isdir(root):
+            continue
+        for dp, _, fs in os.walk(root):
+            if fn in fs:
+                return os.path.join(dp, fn)
+    return None
+
+
 
 
 def parse_blocks(doc):
@@ -131,6 +243,17 @@ def main():
     ap.add_argument("docx")
     ap.add_argument("--before", help="排版前的 docx（用于 A 图片零丢失比对）")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--penalty-kw", default=None,
+                    help="直接处罚类词表路径（默认 隐患图片映射插入/keywords/penalty.txt）")
+    ap.add_argument("--strict-penalty", action="store_true",
+                    help="L 项出现直接处罚类内容时判 FAIL（默认 WARN，因裁定不追溯历史）")
+    # ── 2026-11-01 兼容补丁：对齐 v2 主链的调用约定 ──────────────
+    # v2 的 run_hazard 调本脚本时会传 --pics-dir 与 --out；缺这两个参数会直接
+    # argparse 报 unrecognized arguments → 闸门步崩溃。此处接受并落地，语义保持一致。
+    ap.add_argument("--pics-dir", default=None,
+                    help="当日隐患图片目录（兼容 v2 调用约定；本脚本 A2 自行推导，未使用该值）")
+    ap.add_argument("--out", default=None,
+                    help="闸门结果 JSON 落盘路径（默认 <src>/.process/step80_gate.json）")
     args = ap.parse_args()
 
     path = args.docx
@@ -154,6 +277,54 @@ def main():
     else:
         add("A", "图片零丢失", True,
             "未提供 --before，跳过（建议提供以启用）", level="WARN")
+
+    # ── A2 当日新图已落位（2026-11-01 从 v2.0 移植）────────────
+    # 背景：A 项只保证「排版过程不丢图」，不保证「该插的图都插进来了」——
+    #   主链 pics 步只调 scan_pics + match_verify，**不含 insert_pics**，
+    #   当日新图可以一张都不进 docx，而 A–L 全 OK 放行（静默漏插）。
+    # 判据：只取「已配对」的图（match 产物 items）——已配对 = 逻辑上必须落位；
+    #   `_待补全.json` 的 no_bldg / multi_bldg / no_free_row 本就配不上行，不算漏插。
+    # ⚠ md5 判据的前提是「媒体字节不变」：交付件若被 WPS/Word 另存重编码，md5 必变，
+    #   会把「已插入」误报成漏插（2026-11-01 实测）。判定为 FAIL 时请先排除该因素。
+    day_dir = os.path.dirname(os.path.abspath(path))
+    paired, has_match = collect_paired_md5s(day_dir)
+    if not has_match:
+        add("A2", "当日新图已落位", True,
+            "未找到 match 产物（_match.json/_match_after.json），无法判定，跳过",
+            level="WARN")
+    elif not paired:
+        add("A2", "当日新图已落位", True, "当日无已配对图片")
+    else:
+        emb = media_md5s(path)
+        missing = {h: fn for h, fn in paired.items() if h not in emb}
+        if not missing:
+            add("A2", "当日新图已落位", True,
+                f"{len(paired)} 张已配对图片全部落位")
+        else:
+            # 像素级复核：交付件被 WPS/Word 另存后媒体重编码，md5 必变 →
+            # 先把「md5 未命中」的在版面图上再确认一遍（MAD<6 判同图）。
+            # 复核命中 = md5 失真（WARN，不假 FAIL）；复核也不命中 = 真漏插（FAIL）。
+            items = media_items(path)
+            pix_ok, still = [], []
+            for h, fn in missing.items():
+                sp = _find_pic(day_dir, fn)
+                if sp and pixel_present(sp, items):
+                    pix_ok.append(fn or h[:8])
+                else:
+                    still.append(fn or h[:8])
+            if still:
+                add("A2", "当日新图已落位", False,
+                    f"{len(still)}/{len(paired)} 张已配对图片不在 docx 内嵌媒体中"
+                    + (f"（另有 {len(pix_ok)} 张经像素复核已在版面）" if pix_ok else "")
+                    + ("；请确认 pics 步是否执行了 insert_pics" if args.pics_dir is None
+                       else "") + "： " + "、".join(still[:5]))
+            else:
+                add("A2", "当日新图已落位", True,
+                    f"{len(paired)} 张已配对图片经**像素级复核**确认已在版面；"
+                    f"md5 未命中系交付件被 WPS/Word 另存重编码所致（判据失真，非漏插）",
+                    level="WARN")
+
+
 
     # ── B 两个页数自洽 ────────────────────────────────────────
     total_pages = 0
@@ -409,6 +580,42 @@ def main():
     add("K", "数据行无表头残留", not k_bad,
         "无残留" if not k_bad else f"{len(k_bad)} 处: " + "; ".join(k_bad[:4]))
 
+    # ── L 无直接处罚类内容（2026-10-30 张谦裁定）─────────────
+    # 裁定原文：安全帽 / 安全带 / 多孔插板 直接处罚，不再列为隐患整改；
+    #          清单侧只展示照片与文字描述（处罚单），销项清单内零出现。
+    # 判据：明细表 col2（隐患内容）/ col4（整改要求）不得出现 penalty 词表任一词。
+    # 词表 = 隐患图片映射插入/keywords/penalty.txt（唯一真源，本项只读）。
+    PENALTY_KW = getattr(args, 'penalty_kw', None) or os.path.join(
+        r"C:\Users\张谦\AISkills\隐患图片映射插入", "keywords", "penalty.txt")
+    l_words, l_bad = [], []
+    try:
+        with open(PENALTY_KW, 'r', encoding='utf-8') as f:
+            l_words = [ln.strip() for ln in f
+                       if ln.strip() and not ln.startswith('#')]
+    except Exception as e:
+        l_words = []
+        l_err = str(e)
+    if not l_words:
+        add("L", "无直接处罚类内容", True,
+            f"词表未读到（{PENALTY_KW}），跳过本项检查", level="WARN")
+    else:
+        for b in blocks:
+            for ri, tr in enumerate(b["tbl"].findall(qn('w:tr'))[1:], 1):
+                tcs = tc_of(tr)
+                if len(tcs) < 5:
+                    continue
+                for col, label in ((2, "隐患内容"), (4, "整改要求")):
+                    txt = tex(tcs[col]) or ''
+                    hit = [w for w in l_words if w in txt]
+                    if hit:
+                        l_bad.append(f"{b['bldg']}r{ri} {label}含「{hit[0]}」")
+        add("L", "无直接处罚类内容", not l_bad,
+            "清单内零出现" if not l_bad
+            else f"{len(l_bad)} 处（存量，按裁定不追溯）: " + "; ".join(l_bad[:4]),
+            # 裁定「今日起生效、不追溯历史」→ 存量默认只告警不阻断；
+            # 需强制清理时加 --strict-penalty 升级为 FAIL。
+            level=None if not l_bad else ("FAIL" if args.strict_penalty else "WARN"))
+
     # ── 输出 ──────────────────────────────────────────────────
     if args.json:
         print(json.dumps({"file": path,
@@ -430,9 +637,13 @@ def main():
             print("结论: 全绿，允许交付")
 
     # 落产物
-    proc = os.path.join(src_dir, ".process")
-    os.makedirs(proc, exist_ok=True)
-    out = os.path.join(proc, "step80_gate.json")
+    if args.out:
+        out = args.out
+        os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
+    else:
+        proc = os.path.join(src_dir, ".process")
+        os.makedirs(proc, exist_ok=True)
+        out = os.path.join(proc, "step80_gate.json")
     with open(out, 'w', encoding='utf-8') as f:
         json.dump({"file": path,
                    "checks": [{"id": i, "name": n, "level": l, "detail": d}

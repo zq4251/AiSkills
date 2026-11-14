@@ -1,6 +1,6 @@
 # AISkills 调用映射（Skill Router）
 
-> 生成时间：2026-10-13 ｜ 覆盖范围：`C:\Users\张谦\AISkills` 下 74 个用户 Skill
+> 生成时间：2026-10-13 ｜ 最近更新：2026-10-28（新增 `扫描件合并`）｜ 覆盖范围：`C:\Users\张谦\AISkills` 下 75 个用户 Skill
 > **治理更新 2026-10-13**：隐患销项清单链收敛为唯一主入口 `安全隐患清单流水线-10月版`；日报链收敛为唯一主入口 `监理日报自动生成`；`监理日志日常流水线` 改为「日常工作总纲 + 两链共用真源容器」。详见各 skill 的「定位」节。
 > 用途：让任意 Agent（WorkBuddy / Codex / 豆包工作台等）拿到一句话需求后，**一步定位该调用哪个 Skill**。
 > 维护：新增/删除 Skill 后重跑扫描脚本刷新本表。
@@ -24,8 +24,8 @@
 
 | 用户意图 / 触发词 | Skill 目录 | 说明 |
 |---|---|---|
-| 安全隐患清单、隐患清单、销项清单、生成安全隐患清单、隐患清单流水线、今天的安全隐患清单怎么处理、跑流水线、日常流水线、走一遍工序、销项清单全流程 | `安全隐患清单流水线-10月版` | **唯一主入口流水线**（`run_hazard.py`，12 步 + 交付闸门 A–J）。任一环节都走它 |
-| 日常工作总纲、两链契约、开工前必读、默认策略、启动契约、初始化约束 | `监理日志日常流水线` | **已不是隐患链入口**；现为「日常工作总纲 + 两链共用真源容器 + 业务经验库」（2026-10-13 治理 D1） |
+| 安全隐患清单、隐患清单、销项清单、生成安全隐患清单、隐患清单流水线、今天的安全隐患清单怎么处理、跑流水线、日常流水线、走一遍工序、销项清单全流程 | `安全隐患清单流水线-10月版` | **唯一主入口流水线**（`run_hazard.py`，12 步 + 交付闸门 A–L 共 13 项）。任一环节都走它 |
+| 日常工作总纲、两链契约、开工前必读、默认策略、启动契约、初始化约束；**每日两条链的适用范围／核心规则／输出格式**；开工卡、当日状态卡、需你裁定、交付闸门 | `监理日志日常流水线` | **已不是隐患链入口**；现为「日常工作统一入口 + 三段式契约 + 两链共用真源容器」（2026-10-13 D1；2026-11-04 升 v4.0.0 三段式重构） |
 | 跨日去重、隐患遗留清理、闭环去重、昨日已整改遗留、清理今日台账 | `hazard-crossday-dedup` | 删除跨日遗留的已闭环隐患行 |
 | 自动填表、填销项清单、补全隐患台账、隐患自动补录、生成整改措施、填隐患内容 | `安全隐患自动填表` | 扫描两类待填行并补全（禁读图） |
 | 根据隐患库补全、按隐患库补全、隐患库匹配填充 | `隐患知识库补全` | 按本地 CSV 知识库写整改要求列 |
@@ -70,10 +70,11 @@
 | 文档页数、文件多少页、页数统计、台账页码、页码回填、折算页码 | `文档页数统计折算` | WPS 引擎取真实页数 + 双面折算 |
 | 文字级填充、不允许修改格式、保留原格式改写、整格替换后格式变了 | `docx单元格段落级改写` | 格式零改动改写 docx |
 
-### 1.4 通用文档 / 文件处理（11 个）
+### 1.4 通用文档 / 文件处理（12 个）
 
 | 用户意图 / 触发词 | Skill 目录 | 说明 |
 |---|---|---|
+| 合并扫描件、扫描页合并、盖章页合并、扫描件归档、扫描件转PDF、补页合并、盖章页替换 | `扫描件合并` | 盖章扫描页 + 电子续页 → A4 彩色成品 PDF（scan_merge.py + G1–G6 闸门 + 命名规则） |
 | 处理 PDF、PDF 合并/拆分/转换/加密/OCR/表单/签名 | `pdfkit-py` | 仅对已存在 .pdf 操作 |
 | 去水印、去除水印、删水印、PDF水印、扫描件水印、夸克扫描王水印 | `pdf水印剪除` | XObject 剪除优先，画质零损失 |
 | 转 Markdown、PDF转md、提取文本、文档转markdown、音频转写 | `markitdown-skill` | Microsoft MarkItDown CLI |
@@ -125,18 +126,18 @@
 
 ---
 
-## 2. 按域分类清单（74 个）
+## 2. 按域分类清单（75 个）
 
 | 域 | 数量 | Skill 目录 |
 |---|---|---|
 | 安全隐患/销项清单 | 13 | `安全隐患清单流水线-10月版`、`监理日志日常流水线`、`hazard-crossday-dedup`、`安全隐患自动填表`、`隐患知识库补全`、`隐患图片映射插入`、`安全隐患排版修改`、`hazard-rectification-stat`、`安全隐患汇报生成`、`隐患跨日闭合追踪`、`微信隐患图片清洗`、`微信转发分类归档`、`周检查记录` |
 | 监理日志/日报/月报/周报 | 10 | `监理日志`、`监理日报自动生成`、`监理日志半成品库`、`监理日志打印`、`监理日志拆分`、`监理日志质量问题汇总`、`监理月报生成`、`监理通知单处罚单周报生成`、`监理材料台账补录`、`docx-监理文件信息统计` |
 | 监理单据/公文 | 13 | `supervision-notice`、`监理处罚通知单`、`监理工作联系单`、`监理例会纪要`、`meeting-minutes-v3`、`meeting-minutes`、`专项排查报送包`、`内审资料改造`、`监理人员变更比对表`、`电子横幅生成`、`gov-doc-format`、`文档页数统计折算`、`docx单元格段落级改写` |
-| 通用文档/文件处理 | 11 | `pdfkit-py`、`pdf水印剪除`、`markitdown-skill`、`doc97-wps文本提取`、`xlsx公式重算WPS兜底`、`attendance-sheet-generator`、`duty-roster-fill`、`invoice-print-layout`、`invoice-reimburse-package`、`media-downloader`、`tencentcloud-ocr` |
+| 通用文档/文件处理 | 12 | `pdfkit-py`、`pdf水印剪除`、`markitdown-skill`、`doc97-wps文本提取`、`xlsx公式重算WPS兜底`、`attendance-sheet-generator`、`duty-roster-fill`、`invoice-print-layout`、`invoice-reimburse-package`、`media-downloader`、`tencentcloud-ocr`、`扫描件合并` |
 | 学习/知识管理 | 17 | `daily-review-grai`、`deep-learn-pipeline`、`wiki-node1-peel`、`wiki-node2-frame`、`wiki-node3-sabotage`、`wiki-node4-exercise`、`wiki-node5-encapsulate`、`universal-diagnostic-tutor`、`learning-practice-coevolution`、`ha7ch-school`、`fde-diagnosis`、`karpathy-llm-wiki__skillhub`、`llm-wiki-compile`、`obsidian`、`notebooklm-studio`、`weread-skills`、`grill-me` |
 | 开发/系统/元工具 | 10 | `code-review`、`code-simplifier`、`self-improvement`、`skills-security-check`、`aiskills-git-sync`、`disk-cleanup`、`dsh-安装启动排障`、`agent-browser-core`、`user-longterm-memory`、`taste-skill` |
 
-> 注：§2 中「安全隐患/销项清单」与「监理日志/日报/月报/周报」共 23 个目录，去重后总数 74（上述分类已按主归属去重，个别 Skill 跨域属正常）。
+> 注：§2 中「安全隐患/销项清单」与「监理日志/日报/月报/周报」共 23 个目录，去重后总数 75（上述分类已按主归属去重，个别 Skill 跨域属正常）。
 
 ---
 

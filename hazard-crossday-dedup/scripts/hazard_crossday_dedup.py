@@ -24,15 +24,33 @@
 用法：
   python hazard_crossday_dedup.py --yesterday 昨日.docx --today 今日.docx [--dry-run]
 """
-import argparse, re, shutil, os, math
+import argparse, re, shutil, os, math, hashlib
 from docx import Document
 
 AFTER_COL = 5          # 整改后照片 列索引
 CONTENT_COL = 2        # 隐患内容 列索引
 SEQ_COL = 0            # 序号 列索引
+BEFORE_COL = 3         # 隐患图片 列索引（2026-11-12 新增：图证主判用）
+
+_NS_BLIP = '{http://schemas.openxmlformats.org/drawingml/2006/main}blip'
+_NS_EMBED = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed'
 
 def img_count(cell):
     return len(cell._tc.findall('.//{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}inline'))
+
+def img_md5s(cell, doc):
+    """取单元格内图片字节 md5 集合（字节级哈希，不解析画面，遵 §0 C-23 禁读图）。"""
+    out = set()
+    if doc is None or cell is None:
+        return out
+    for bl in cell._tc.findall('.//' + _NS_BLIP):
+        rid = bl.get(_NS_EMBED)
+        if rid and rid in doc.part.rels:
+            try:
+                out.add(hashlib.md5(doc.part.rels[rid].target_part.blob).hexdigest())
+            except Exception:
+                pass
+    return out
 
 def norm_content(text):
     t = text.strip()
@@ -67,8 +85,8 @@ def get_blocks(doc):
             blocks.append({'b': '?', 't': table})
     return [(b['b'], b['t']) for b in blocks if b['t'] is not None]
 
-def parse_table_rows(table, skip_header=True):
-    """单张楼栋表的行解析（表头跳过）。"""
+def parse_table_rows(table, skip_header=True, doc=None):
+    """单张楼栋表的行解析（表头跳过）。doc 传入时额外计算 col3 图片 md5 集合。"""
     rows = []
     for idx, r in enumerate(table.rows):
         cells = r.cells
@@ -85,6 +103,7 @@ def parse_table_rows(table, skip_header=True):
         blank = (all_text == "" and all_img == 0)
         rows.append({"seq": seq, "loc": loc, "content": content,
                      "after": after, "sig": norm_content(content), "blank": blank,
+                     "md5_3": img_md5s(cells[BEFORE_COL], doc),
                      "row": r})
     return rows
 
@@ -168,13 +187,14 @@ def main():
     doc3 = Document(args.today)
     blocks2 = get_blocks(doc2)
     blocks3 = get_blocks(doc3)
-    t2_by = {b: parse_table_rows(t) for b, t in blocks2}
-    t3_by = {b: parse_table_rows(t) for b, t in blocks3}
+    t2_by = {b: parse_table_rows(t, doc=doc2) for b, t in blocks2}
+    t3_by = {b: parse_table_rows(t, doc=doc3) for b, t in blocks3}
 
     report_lines = []
     total_del = total_blank = 0
     total_keep_open = total_closed_today = total_new = total_new_closed = 0
     mismatches = []
+    manual_review = []   # 2026-11-12：无图证而无法自动定案的待人工项
 
     if len(blocks2) != len(blocks3):
         report_lines.append("⚠ 两日楼栋数不一致：昨日%d / 今日%d（按楼栋名匹配，缺失楼栋跳过）"
@@ -185,11 +205,16 @@ def main():
         rows3 = t3_by[bname]
         closed2 = {}   # sig -> seq(昨日)
         all2 = {}
+        closed2_md5 = set()   # 昨日已闭环行的 col3 图证
+        open2_md5 = set()     # 昨日未闭环行的 col3 图证
         for r in rows2:
             if r["blank"]:
                 continue
             if r["after"] > 0:
                 closed2[r["sig"]] = r["seq"]
+                closed2_md5 |= r["md5_3"]
+            else:
+                open2_md5 |= r["md5_3"]
             all2[r["sig"]] = r["seq"]
 
         report_lines.append("\n=== %s ===" % bname)
@@ -200,24 +225,45 @@ def main():
                 total_blank += 1
                 report_lines.append("  [删·空白行] seq=%s" % r["seq"])
                 continue
-            # 方案B：历史闭合台账优先——该隐患前面任一日已闭环，即使昨日清单已不含此行也删除（防多日闭合滑回）
+            m3 = r.get("md5_3") or set()
+            # ── 主判（2026-11-12 新增）：以 col3 图片字节 md5 作为隐患身份标识。
+            #    同一张照片 = 同一条隐患的延续；今日新拍 = 今日新增，即使文字与昨日重复。
+            #    字节哈希不解析画面，符合 §0 C-23 禁读图。
+            if m3:
+                if m3 & closed2_md5:
+                    to_delete_idx.append(ri)
+                    total_del += 1
+                    report_lines.append("  [删·昨日已闭环(图证同一)] seq=%s | %s"
+                                        % (r["seq"], r["content"][:22]))
+                    continue
+                if m3 & open2_md5:
+                    if r["after"] > 0:
+                        total_closed_today += 1
+                        report_lines.append("  [留·今日闭环(图证同一)] seq=%s | %s" % (r["seq"], r["loc"]))
+                    else:
+                        total_keep_open += 1
+                        report_lines.append("  [留·前期遗留未关闭(图证同一)] seq=%s | %s" % (r["seq"], r["loc"]))
+                    continue
+                # 图证与昨日无交集 → 今日新增（哪怕文字与昨日完全一致）
+                if r["after"] > 0:
+                    total_new_closed += 1
+                    report_lines.append("  [留·今日新增并闭环(新图证)] seq=%s | %s" % (r["seq"], r["loc"]))
+                else:
+                    total_new += 1
+                    dup = "·文字与昨日重复" if r["sig"] in all2 else ""
+                    report_lines.append("  [留·今日新增(新图证%s)] seq=%s | %s" % (dup, r["seq"], r["loc"]))
+                continue
+            # ── 兜底：今日行 col3 无图 → 无法用图证定案，一律保留并报人工（宁可漏删，不可错删）
             if ledger_sigs_by_bldg and r["sig"] in ledger_sigs_by_bldg.get(bname, set()):
-                to_delete_idx.append(ri)
-                total_del += 1
-                report_lines.append("  [删·历史已闭合台账] seq=%s | %s" % (r["seq"], r["content"][:22]))
+                total_new += 1
+                manual_review.append((bname, r["seq"], r["content"][:30], "历史闭合台账命中但今日无 col3 图证"))
+                report_lines.append("  [留·待人工·历史台账命中无图证] seq=%s | %s" % (r["seq"], r["content"][:22]))
                 continue
             if r["sig"] in all2:
                 if r["sig"] in closed2:
-                    to_delete_idx.append(ri)
-                    total_del += 1
-                    yseq = closed2[r["sig"]]
-                    if r["seq"] != yseq:
-                        mismatches.append((bname, r["seq"], yseq))
-                        report_lines.append("  [删·昨日已闭环遗留] seq=%s | %s | ⚠序号不一致(昨日=%s)"
-                                            % (r["seq"], r["content"][:22], yseq))
-                    else:
-                        report_lines.append("  [删·昨日已闭环遗留] seq=%s | %s"
-                                            % (r["seq"], r["content"][:22]))
+                    total_new += 1
+                    manual_review.append((bname, r["seq"], r["content"][:30], "文字命中昨日已闭环但今日无 col3 图证"))
+                    report_lines.append("  [留·待人工·文字命中昨日已闭环无图证] seq=%s | %s" % (r["seq"], r["content"][:22]))
                 elif r["after"] > 0:
                     total_closed_today += 1
                     report_lines.append("  [留·今日闭环] seq=%s | %s" % (r["seq"], r["loc"]))
@@ -258,13 +304,16 @@ def main():
             set_total_pages(title_para, new_M)
 
     summary = (
-        "\n汇总：待删(昨日已闭环遗留)=%d | 空白行=%d | 前期遗留未关闭=%d | 今日闭环=%d | "
-        "今日新增=%d | 今日新增并闭环=%d"
-        % (total_del, total_blank, total_keep_open, total_closed_today, total_new, total_new_closed)
+        "\n汇总：待删(昨日已闭环·图证同一)=%d | 空白行=%d | 前期遗留未关闭=%d | 今日闭环=%d | "
+        "今日新增=%d | 今日新增并闭环=%d | 待人工(无图证)=%d"
+        % (total_del, total_blank, total_keep_open, total_closed_today, total_new, total_new_closed,
+           len(manual_review))
     )
     report_lines.append(summary)
-    if mismatches:
-        report_lines.append("⚠ 序号不一致共%d处，请人工复核（逻辑已按隐患内容删除）" % len(mismatches))
+    if manual_review:
+        report_lines.append("\n【待人工确认】以下行今日无 col3 图证，已按「宁可漏删，不可错删」保留：")
+        for b, s, c, why in manual_review:
+            report_lines.append("  %s seq=%s | %s | %s" % (b, s, c, why))
     report_text = "\n".join(report_lines)
 
     if args.dry_run:

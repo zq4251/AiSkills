@@ -134,6 +134,12 @@ def cover_row_buildings(label, blk_names):
         token = token.strip()
         if not token:
             continue
+        if '连廊' in token:
+            # 2026-11-02 新增「连廊」独立区域：封面行标签「连廊」直映射正文同名块，
+            # 不参与楼栋数字前缀匹配（否则恒落空 → 该组统计 0）。
+            hit = next((bn for bn in blk_names if '连廊' in bn), None)
+            out.append(hit or '连廊')
+            continue
         if '室外' in token or '运动场' in token or '其他' in token:
             # 2026-10-13 修复：原实现无条件映射为 8 月遗留块名「运动场」，
             # 正文块名若已是「室外及其他区域」→ stat.get('运动场') 恒 0 → 封面该组
@@ -204,8 +210,21 @@ def find_no_tc(t0):
     return None
 
 
-def cover_region_rows(t0, total_row_idx=10):
+def find_total_row(t0, default=10):
+    """定位「合计」行索引（2026-11-02：新增「连廊」区域后行号不再是固定 10）。"""
+    for ri in range(1, len(t0.rows)):
+        try:
+            if tc_text(t0.rows[ri]._tr.findall(W + 'tc')[0]).strip().startswith('合计'):
+                return ri
+        except Exception:
+            continue
+    return default
+
+
+def cover_region_rows(t0, total_row_idx=None):
     """封面区域行索引范围（合计行之前），R5 起。"""
+    if total_row_idx is None:
+        total_row_idx = find_total_row(t0)
     return list(range(5, total_row_idx))
 
 
@@ -299,7 +318,7 @@ def main():
         print('  ' + line)
 
     # 合计行
-    r10 = t0.rows[10]._tr.findall(W + 'tc')
+    r10 = t0.rows[find_total_row(t0)]._tr.findall(W + "tc")
     tot = [tc_text(r10[i]) for i in range(1, len(r10))]
     line = f'R10 合计: 正文 前期遗留{region_total["prev"]} 当日发现{region_total["find"]} 已整改{region_total["done"]} 未整改{region_total["undone"]}'
     if tot:
@@ -369,7 +388,7 @@ def main():
                         'find': region_total.get('find', 0) + f,
                         'done': region_total.get('done', 0) + d,
                         'undone': region_total.get('undone', 0) + u}
-    r10 = t0.rows[10]._tr.findall(W + 'tc')
+    r10 = t0.rows[find_total_row(t0)]._tr.findall(W + "tc")
     if cmode == 4:
         set_tc_text(r10[1], str(region_total['prev']))
         set_tc_text(r10[2], str(region_total['find']))

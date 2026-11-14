@@ -5,7 +5,8 @@ page_mark.py —— 两个页数的回写与校验（安全隐患清单流水线
 口径（2026-10-08 张谦决策 = "A甲"，逐字锁定 8 月原生形态）:
 
   页数① 区域页数 — 落点：标题段（"楼栋：X" 段）
-      格式: 楼栋：{楼栋}\\u3000\\u3000\\u3000日期：{YYYY年M月D日}\\u3000\\u3000\\u3000第\\u30001\\u3000页 / 共\\u3000{N}\\u3000页
+      格式: 楼栋：{楼栋}\\u3000\\u3000\\u3000监理：{监理}\\u3000\\u3000\\u3000施工单位：{施工单位}\\u3000\\u3000\\u3000日期：{YYYY年M月D日}\\u3000\\u3000\\u3000第\\u30001\\u3000页 / 共\\u3000{N}\\u3000页
+      （五段式 2026-11-02 张谦裁定；监理/施工单位取 隐患库\监理人员映射_v1.0.json）
       公式: N = ceil(该块数据行数 / 3)
       恒为 "第 1 页"（区域内部计数，不跨区递增）—— 8月全月 232 处实测全为 1
 
@@ -48,8 +49,37 @@ ROWS_PER_PAGE = 3                # 每页容纳数据行数（行高契约）
 # 标题段页码的正则（容忍全角/半角混排，用于识别旧值）
 PM_RE = re.compile(r'第\s*(\d+)\s*页\s*/\s*共\s*(\d+)\s*页')
 
-# 标题段中「楼栋：X　　　日期：YYYY年M月D日」的正则
-TITLE_RE = re.compile(r'^楼栋：(.+?)' + SEP + r'日期：(\d{4}年\d{1,2}月\d{1,2}日)')
+# 标题段中「楼栋：X　　监理：Y　　施工单位：Z　　日期：YYYY年M月D日」的正则
+# 2026-11-02 起表头为五段式；楼栋名止于首个全角空格，避免把「监理：」吞进楼栋。
+TITLE_RE = re.compile(r'^楼栋：([^\u3000]+)')
+DATE_RE = re.compile(r'日期：(\d{4}年\d{1,2}月\d{1,2}日)')
+
+# ── 表头「监理 / 施工单位」字段真源（2026-11-02 / 11-03 张谦裁定）─────────
+SUPERVISOR_JSON = r"D:\项目\黄石二中\监理日志\隐患库\监理人员映射_v1.0.json"
+# 施工单位负责人映射表放 skill 内（reference\），避免与项目活文件漂移
+CONTRACTOR_JSON = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "reference", "施工单位负责人映射_v1.0.json")
+
+
+def load_site_fields():
+    """读监理人员映射；缺失时返回空表，表头退化为「【待填】」。"""
+    try:
+        with open(SUPERVISOR_JSON, encoding='utf-8') as f:
+            d = json.load(f)
+        return d.get('supervisors', {}), d.get('施工单位', '待确认'), d.get('default_supervisor', '【待填】')
+    except Exception:
+        return {}, '待确认', '【待填】'
+
+
+def load_contractors():
+    """读施工单位负责人映射（按楼栋/区域）；缺失时返回空表 + 默认「待确认」。"""
+    try:
+        with open(CONTRACTOR_JSON, encoding='utf-8') as f:
+            d = json.load(f)
+        return d.get('contractors', {}), d.get('default', '待确认')
+    except Exception:
+        return {}, '待确认'
 
 # 封面表识别：tc 数 == 预估值（封面 15 行多列，明细 6 列）
 DETAIL_TCOLS = 6
@@ -120,12 +150,20 @@ def parse_blocks(doc):
     return blocks
 
 
-def build_title_text(bldg, date_cn, pages):
+def build_title_text(bldg, date_cn, pages, supervisor=None, contractor=None):
     """构造标题段全文（逐字锁定格式）。
 
-    楼栋：3#<SEP>日期：2026年10月8日<SEP>第<U>1<U>页 / 共<U>N<U>页
+    楼栋：3#<SEP>监理：王道顺<SEP>施工单位：待确认<SEP>日期：2026年11月2日<SEP>第<U>1<U>页 / 共<U>N<U>页
     """
-    return (f"楼栋：{bldg}{SEP}日期：{date_cn}{SEP}"
+    if supervisor is None or contractor is None:
+        sup_map, org, dflt = load_site_fields()
+        con_map, con_dflt = load_contractors()
+        if supervisor is None:
+            supervisor = sup_map.get(bldg.strip(), dflt)
+        if contractor is None:
+            contractor = con_map.get(bldg.strip(), con_dflt or org)
+    return (f"楼栋：{bldg}{SEP}监理负责人：{supervisor}{SEP}施工单位负责人：{contractor}{SEP}"
+            f"日期：{date_cn}{SEP}"
             f"第{U3000}1{U3000}页 / 共{U3000}{pages}{U3000}页")
 
 
@@ -288,8 +326,8 @@ def main():
         for b in blocks:
             date_cn = args.date
             if not date_cn:
-                m = TITLE_RE.match(para_text(b["title_p"]).strip())
-                date_cn = m.group(2) if m else ""
+                m = DATE_RE.search(para_text(b["title_p"]).strip())
+                date_cn = m.group(1) if m else ""
             new_txt = build_title_text(b["bldg"], date_cn, b["pages"])
             set_para_text_keep_fmt(b["title_p"], new_txt)
             print(f"[写①] {b['bldg']:<14} → 共 {b['pages']} 页")

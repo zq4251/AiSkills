@@ -237,6 +237,94 @@ def numbering_report(t):
         rep.append(f"  {label} 编号 {'连续 ✓' if ok else '异常: ' + str(nums)}")
     return rep
 
+REGION_RANK = {"3#教学楼": 1, "5#综合楼": 2, "6#及9#楼地下室": 3,
+               "8#宿舍楼": 4, "室外工程": 5}
+REGION_TAIL = ("材料及试块取样送检", "检查及会议配合", "其他",
+               "11#配电房",           # C-01 合法楼栋枚举（9/12 实例）
+               "室外及其他区域")      # 旧别名，建议统一为「室外工程」
+
+
+def region_report(t, in_n=0):
+    """11 R9 区域聚合体例检查（SKILL.md 规则 #7.1，2026-10-27）。
+    判据：①段头「N、区域名：」全角冒号 ②N 从 1 连续 ③楼栋段序 3#→5#→6#及9#→8#→室外
+         ④段内 (n) 从 1 连续 ⑤段内条目合计 >= input 行数（覆盖率）⑥「其他」为末段。
+    返回 (报告行列表, 失败项列表)。
+    """
+    rep = ["【区域聚合】R9 现场巡视与验收（规则 #7.1）"]
+    fail = []
+    txts = cell_paras(t.rows[9].cells[0])
+    try:
+        i0 = next(i for i, x in enumerate(txts) if x.strip() == "现场巡视与验收")
+    except StopIteration:
+        rep.append("  ○ 未找到「现场巡视与验收」子标题，跳过")
+        return rep, []
+    seg = []
+    for x in txts[i0 + 1:]:
+        s = x.strip()
+        if s.startswith("二、") or s == "材料进场":
+            break
+        if s:
+            seg.append(s)
+    if not seg:
+        rep.append("  ○ 该小节为空，跳过")
+        return rep, []
+
+    heads, total_items = [], 0
+    for s in seg:
+        m = re.match(r"^(\d+)、([^：:]{2,16})([：:])", s)
+        if not m:
+            fail.append(f"段头不合规（应「N、区域名：」）: {s[:24]}")
+            continue
+        num, name, colon = int(m.group(1)), m.group(2), m.group(3)
+        heads.append((num, name))
+        if colon != "：":
+            fail.append(f"段头冒号非全角: {name}")
+        subs = [int(x) for x in re.findall(r"[（(](\d+)[)）]", s)]
+        if not subs:
+            fail.append(f"缺子序号 (1): {name}")
+        elif subs != list(range(1, len(subs) + 1)):
+            fail.append(f"段内 (n) 未从 1 连续: {name} → {subs}")
+        total_items += len(subs)
+
+    nums = [h[0] for h in heads]
+    if nums != list(range(1, len(nums) + 1)):
+        fail.append(f"段号不连续: {nums}")
+
+    ranks = []
+    for num, name in heads:
+        if name in REGION_RANK:
+            ranks.append((REGION_RANK[name], name))
+        elif re.match(r"^8-[1-5]#", name) or name.startswith("8-1#、") or name.startswith("8-3#、"):
+            fail.append(f"8# 区段名应合并为「8#宿舍楼」，实际: {name}")
+        elif name not in REGION_TAIL:
+            fail.append(f"段名不在真源枚举: {name}")
+    rv = [r[0] for r in ranks]
+    if rv != sorted(rv):
+        fail.append("楼栋段序错（应 3#→5#→6#及9#→8#→室外）: " + "→".join(r[1] for r in ranks))
+
+    if any(h[1] == "其他" for h in heads) and heads[-1][1] != "其他":
+        fail.append("「其他」段应为末段")
+
+    # 覆盖率不计入硬性：1 行可拆多条目、多行可合并为 1 条（会议类），
+    # 无法机器 1:1 对账 → 按复盘 #53② 降为提示，由 Agent/人工逐行复核。
+    cov_note = ""
+    if in_n and total_items < in_n:
+        cov_note = (f"  ○ 段内 (n) 合计 {total_items} < 输入 {in_n} 行"
+                    "（多行合并/单行拆分均属正常，须人工复核覆盖率）")
+
+    rep.append(f"  段数 {len(heads)}｜段内 (n) 合计 {total_items}｜输入 {in_n} 行")
+    rep.append("  " + " / ".join(f"{n}、{nm}" for n, nm in heads))
+    if fail:
+        rep.append(f"  ✗ 共 {len(fail)} 项：")
+        for x in fail[:10]:
+            rep.append("   - " + x)
+    else:
+        rep.append("  段头/段序/子序号 全部合规 ✓")
+    if cov_note:
+        rep.append(cov_note)
+    return rep, fail
+
+
 def filename_report(t):
     """8 文件名引用检查：对外不暴露内部名。返回报告行。"""
     r12 = t.rows[12].cells[0].text
@@ -379,6 +467,14 @@ def main(day_dir):
         if in_n == 0:
             continue
         out_n = sum(len(cell_paras(t.rows[ri].cells[0])) for ri in rows)
+        # v11（2026-10-27）：R9 改「区域行 +(n) 条目」叙述排版后，同一区域多条验收
+        # 合并进 1 段，段数天然 < input 条数（10/27 实证 25 条 → 20 段）。
+        # 判据改为「(n) 条目数 + 材料条目行数」，与原段数取大。
+        if sec == "监理工作情况":
+            r9txt = "".join(t.rows[ri].cells[0].text for ri in rows)
+            n_paren = len(re.findall(r"[（(]\d+[)）]", r9txt))
+            n_mat = len(re.findall(r"^\d+、.{2,20}?入场验收：", r9txt, re.M))
+            out_n = max(out_n, n_paren + n_mat)
         ok = out_n >= in_n
         if not ok:
             count_fail.append(sec)
@@ -527,6 +623,10 @@ def main(day_dir):
     rep.extend(num_rep)
     num_fail = [x for x in num_rep if "✗" in x]
 
+    # 7.1 R9 区域聚合体例（SKILL.md 规则 #7.1，2026-10-27 固化）
+    region_rep, region_fail = region_report(t, sec_counts.get("现场巡视与验收", 0))
+    rep.extend(region_rep)
+
     # 8 文件名引用（对外不暴露内部名）
     fn_rep = filename_report(t)
     rep.extend(fn_rep)
@@ -550,6 +650,7 @@ def main(day_dir):
     if bold_fail: hard.append(f"加粗违规({len(bold_fail)}处)")
     if st: hard.append(f"风格不符({len(st)}项)")
     if num_fail: hard.append(f"编号异常({len(num_fail)}处)")
+    if region_fail: hard.append(f"区域聚合违规({len(region_fail)}处)")
     if fn_fail: hard.append(f"文件名引用异常({len(fn_fail)}处)")
     if fm_fail: hard.append(f"填入模式违规({len(fm_fail)}处)")
     rep.append("=" * 46)

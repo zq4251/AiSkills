@@ -41,7 +41,7 @@ __version__ = '1.0.0'
 MAX_CONTENT = 90
 MAX_MEASURE = 85
 
-_PROJ = os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills')
+_PROJ = os.environ.get('AISKILLS_ROOT') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _load_base_date():

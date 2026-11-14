@@ -1,5 +1,12 @@
 [
   {
+    "dir": "_lib",
+    "name": "",
+    "desc": "",
+    "triggers": [],
+    "note": "NO_SKILL.md"
+  },
+  {
     "dir": "agent-browser-core",
     "name": "agent-browser-core",
     "desc": "OpenClaw skill for the agent-browser CLI (Rust-based with Node.js fallback) enabling AI-friendly web automation with snapshots, refs, and structured commands.",
@@ -447,6 +454,20 @@
     "triggers": []
   },
   {
+    "dir": "扫描件合并",
+    "name": "扫描件合并",
+    "desc": "把「已盖章扫描页」与「电子版文件的其余页」合并为一份成品 PDF（A4、彩色、页序正确、带机器闸门）。触发词：合并扫描件、扫描页合并、盖章页合并、扫描件归档、扫描页+电子页、扫描件转PDF、补页合并、盖章页替换、扫描件命名归档。",
+    "triggers": [
+      "合并扫描件",
+      "扫描页合并",
+      "盖章页合并",
+      "扫描件归档",
+      "扫描件转PDF",
+      "补页合并",
+      "盖章页替换"
+    ]
+  },
+  {
     "dir": "文档页数统计折算",
     "name": "文档页数统计折算",
     "desc": "用 WPS 引擎（kwps.Application）批量取 Word/WPS 文档（doc/docx/wps）的真实页数，双证法（COM ComputeStatistics + 转 PDF 用 pypdf 复核）防单点失败；并按打印方式折算「页码/页数」——纪要全双面 = ceil(N/2)、月报封面单面+其余双面 = 1+ceil((N-1)/2）——支持 output 两种形态：累计起止页码（如 2-3，卷内目录用）或单值页数（如 2，各份独立不累计）。触发词：文档页数、文件多少页、页数统计、台账页码、页码回填、折算页码、单面双面折算、月报页码、只要页数。",
@@ -484,7 +505,7 @@
   {
     "dir": "监理工作联系单",
     "name": "监理工作联系单",
-    "desc": "生成黄石二中新校区（一期）监理工作联系单（C1表）docx。锚定上一份定稿做版式零漂移的段落级替换，编号默认留空供人工核对填入。触发词：工作联系单、联系单、监理联系单、写份联系单、下发联系单。",
+    "desc": "生成黄石二中新校区（一期）监理工作联系单（C1表）docx，支持「占位符模板填充」与「锚定上一份定稿」两种模式，内置单页压缩引擎（分级阶梯 + WPS 真实页数实测循环）。触发词：工作联系单、联系单、监理联系单、写份联系单、下发联系单。",
     "triggers": []
   },
   {

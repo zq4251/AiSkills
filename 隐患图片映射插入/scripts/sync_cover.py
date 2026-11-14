@@ -47,12 +47,14 @@ _bd = _load_base_date()
 
 def norm(b):
     b = b.strip()
-    if '运动场' in b or '室外' in b or '现场' in b or '施工' in b:
+    # 2026-11-12：11# 配电房归「室外及其他区域」（C-01 合法枚举，原先漏计）
+    if '运动场' in b or '室外' in b or '现场' in b or '施工' in b or '配电房' in b:
         return '室外及其他区域'
     m = re.search(r'8\s*-\s*([1-5])', b)
     if m:
         return '8-' + m.group(1)
-    m = re.search(r'([3-9])\s*[#＃]?\s*号?\s*楼?', b)
+    # 2026-11-12：由 ([3-9]) 放宽为 (\d{1,2})，修复两位数楼栋（11#）匹配不到导致静默漏计
+    m = re.search(r'(\d{1,2})\s*[#＃]?\s*号?\s*楼?', b)
     if m:
         return m.group(1) + '#'
     return b
@@ -178,7 +180,8 @@ def main():
         ('8-1#楼、8-2#楼', ['8-1', '8-2']),
         ('8-3#楼、8-4#楼、8-5#楼', ['8-3', '8-4', '8-5']),
         ('6#、9#楼', ['6#', '9#']),
-        ('室外及其他区域', ['室外及其他区域']),
+        # 2026-11-12：11# 配电房并入室外及其他区域（原漏计，封面会少算且不报错）
+        ('室外及其他区域', ['室外及其他区域', '11#']),
     ]
     summary = []
     for gname, bldgs in groups:
@@ -205,8 +208,21 @@ def main():
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
     # 8 列 4 组布局：col0=区域 | col1-2=前期遗留 | col3-4=当日发现 | col5-6=已整改 | col7=未整改
+    def find_row(tbl, bldgs=None, kw=None):
+        """按 col0 文本定位行（2026-11-12：替代硬编码 5+i / 10，防模板增删行错位）。"""
+        for i, r in enumerate(tbl.rows):
+            c0 = r.cells[0].text.replace(' ', '').replace('\u3000', '')
+            if kw and kw in c0:
+                return i
+            if bldgs and all(b in c0 for b in bldgs):
+                return i
+        return None
+
     for i, (gname, prev, today, done, undone) in enumerate(summary):
-        ri = 5 + i
+        ri = find_row(t0, bldgs=groups[i][1])
+        if ri is None:
+            ri = 5 + i
+            print('[sync_cover] ⚠ 未找到区域行「%s」，回退索引 %d' % (gname, ri))
         row = t0.rows[ri]
         set_num(row.cells[1], prev)
         set_num(row.cells[2], prev)
@@ -215,10 +231,14 @@ def main():
         set_num(row.cells[5], done)
         set_num(row.cells[6], done)
         set_num(row.cells[7], undone)
-    # 合计行（行索引 10）
+    # 合计行：按「合计」文本定位（原硬编码 rows[10]，遇模板多出区域行会写错行）
+    total_ri = find_row(t0, kw='合计')
+    if total_ri is None:
+        total_ri = 10
+        print('[sync_cover] ⚠ 未找到「合计」行，回退索引 10')
     for ci, val in [(1, tot_prev), (2, tot_prev), (3, tot_today), (4, tot_today),
                     (5, tot_done), (6, tot_done), (7, tot_undone)]:
-        set_num(t0.rows[10].cells[ci], val)
+        set_num(t0.rows[total_ri].cells[ci], val)
 
     doc.save(out)
     print('[sync_cover] 封面统计已同步: 合计 前期遗留%d / 当日发现%d / 已整改%d / 未整改%d' % (

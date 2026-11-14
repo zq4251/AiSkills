@@ -1,10 +1,14 @@
 {
- "version": "1.0.0-2026.10",
- "note": "安全隐患清单黄金模板签名。base_docx/sha1 = 基底文件指纹（preflight 第5项：被改动则阻断）；invariants = 结构契约（闸门与 page_mark 共用）",
- "base_docx": "D:\\项目\\黄石二中\\监理日志\\2026年9月\\9月15日\\安全隐患巡查整改销项清单09.15.docx",
- "sha1": "0eb843a6afd27bcef9ca4d5b570904b970c619a5",
+ "version": "2.0.0-2026.11",
+ "note": "安全隐患清单黄金模板签名（2026-11-01 换基）。base_docx/sha1 = 冻结基底指纹（preflight 第5项：被改动则阻断）；invariants = 结构契约（闸门与 page_mark 共用），本次换基未改动契约",
+ "base_docx": "C:\\Users\\张谦\\AISkills\\安全隐患清单流水线-10月版\\reference\\黄金基底_20261101.docx",
+ "sha1": "bb9b78aa366a255c26a2ff0013eea40ea7f2e375",
  "invariants": {
-  "cover_table0": {"rows": 15, "cols": 2, "first_row": "=项目名称 | 黄石二中新校区（一期）建设项目"},
+  "cover_table0": {
+   "rows": 15,
+   "cols": 2,
+   "first_row": "=项目名称 | 黄石二中新校区（一期）建设项目"
+  },
   "detail_cols": 6,
   "header_fields": [
    "序号",
@@ -16,8 +20,8 @@
   ],
   "rows_per_page": 3,
   "row_height_rule": "atLeast(val=0)，行高由图片 5.0cm 撑开",
-  "title_sep": "\u3000\u3000\u3000",
-  "title_template": "楼栋：{bldg}\u3000\u3000\u3000日期：{date_cn}\u3000\u3000\u3000第\u30001\u3000页 / 共\u3000N\u3000页",
+  "title_sep": "　　　",
+  "title_template": "楼栋：{bldg}　　　日期：{date_cn}　　　第　1　页 / 共　N　页",
   "pic_w_cm": 6.0,
   "pic_h_cm": 5.0,
   "pic_tol": 0.12,
@@ -261,6 +265,23 @@
     "val": "0",
     "rule": "atLeast"
    }
+  }
+ ],
+ "history": [
+  {
+   "replaced_at": "2026-11-01 22:51:27",
+   "reason": "2026-11-01 裁定：以往期（9/15）基底生成的版式与人工手改定稿不一致，改用 11/01 定稿作新黄金基底",
+   "from": {
+    "base_docx": "D:\\项目\\黄石二中\\监理日志\\2026年9月\\9月15日\\安全隐患巡查整改销项清单09.15.docx",
+    "sha1": "0eb843a6afd27bcef9ca4d5b570904b970c619a5",
+    "version": "1.0.0-2026.10"
+   },
+   "to": {
+    "base_docx": "C:\\Users\\张谦\\AISkills\\安全隐患清单流水线-10月版\\reference\\黄金基底_20261101.docx",
+    "sha1": "bb9b78aa366a255c26a2ff0013eea40ea7f2e375",
+    "version": "2.0.0-2026.11"
+   },
+   "note": "冻结副本置于 reference/，不指向真实交付件，避免日常回写导致 preflight 假阻断"
   }
  ]
 }

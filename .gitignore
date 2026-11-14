@@ -36,3 +36,10 @@ __pycache__/
 
 # Office 锁文件（~$xxx.xlsx / ~$xxx.docx）
 ~$*
+
+# 回收站目录（skill 清理的暂存区，含大体积依赖，不进版本库）
+_trash_*/
+_trash_*/**
+
+# 本地备份快照（合并/切换前的整包备份，不进版本库）
+_backup/
