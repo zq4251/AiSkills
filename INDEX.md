@@ -60,13 +60,11 @@
 
 ### stage `pics`
 
-**已知漂移（2026-10-17 实测）**：SKILL.md §9 称 pics 步调用
-scan_pics / match_verify / insert_pics / fill_content 四者，
-但代码 do_pics() 目前**只调用 scan_pics + match_verify**，
-未调用 insert_pics / fill_content。即当前链在 match 之后停住，
-插图与内容补全实际由外部（人工/模型）另行调起。
-→ 处置方向二选一：① 把 insert+fill 接回 do_pics；② 回改 SKILL.md §9 描述。
-未定前，INDEX 以代码为准（insert/fill 不属 pics 步）。
+**功能缺口（2026-10-17 实测登记 · 2026-11-14 复核仍在）**：`do_pics()` 只做 scan + match，
+产出 `_scan.json` / `_match.json` / `_待补全.json` 后即返回；`insert_pics.py`（插图）与
+`fill_content.py`（补内容）**不在链内**，仍需人工或另行调起。
+`安全隐患清单流水线-10月版/SKILL.md` 已按此改写（§9 表述 + 「pics 步功能缺口」小节），**以文档为准**。
+若接回：`after` 的 `--pending` 须传空数组文件，且 insert / append 分两次单跑（避历史坑位 2）。
 
 ## 五、索引一致性自检
 

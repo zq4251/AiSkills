@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 """渲染监理日报 v7 通用版：读 当日目录/生成内容.json → 填基底 docx → 附件表 rebuild → 输出。
-用法：python -P 渲染日报.py 当日目录 基底docx
-基底 = 昨日完工日报副本（日期已是次日、格式黄金）。
+用法：python -P 渲染日报.py 当日目录 基底docx [输出路径]
+基底 = 黄金基底克隆件（init_day.py 产出，日期已是次日、格式锁定在黄金版）。
 输出：当日目录/YYYY年MM月DD日监理日报.docx
+
+退出码（v2.0 · 2026-10-17 退出码语义改造）：
+  0 = 渲染成功，17 字段齐全
+  1 = 已渲染但存在缺失字段（成品已写盘，供复查/补填；不可直接转正）
+  2 = 前置缺失（生成内容.json 或基底 docx 不存在 / 参数不足），未渲染
 """
 import sys, os, json, copy
 from datetime import datetime
@@ -44,6 +49,28 @@ def _ensure_bold(rpr):
             else:
                 rpr.insert(0, el)
 
+# v2.0（2026-10-17）：空单元格写入时的兜底字体。黄金基底中所有内容格均有带字体 run，
+# 但合并续接格（如 R2C0）无 run；一旦向无 run 的格写文本，默认字体会与全篇宋体 sz24 不一致
+# （版式漂移通道 N3）。兜底值 = gen_format_sig.py 的 content_default_rpr（宋体 sz24 去粗）。
+CONTENT_RPR_FONT = {"w:ascii": "宋体", "w:eastAsia": "宋体", "w:hAnsi": "宋体"}
+CONTENT_RPR_SZ = "24"
+
+
+def _apply_default_rpr(run_el):
+    """给无 rPr 的 run 补内容格兜底字体（宋体 sz24，不加粗）。"""
+    from docx.oxml import OxmlElement
+    rpr = OxmlElement('w:rPr')
+    rf = OxmlElement('w:rFonts')
+    for k, v in CONTENT_RPR_FONT.items():
+        rf.set(qn(k), v)
+    rpr.append(rf)
+    for tag in ('w:sz', 'w:szCs'):
+        el = OxmlElement(tag)
+        el.set(qn('w:val'), CONTENT_RPR_SZ)
+        rpr.append(el)
+    run_el.insert(0, rpr)
+
+
 def set_cell_multiline(cell, text):
     """多段写入：首段保留原格式；后续段复制 rPr 但移除加粗。
     例外（保留加粗）：① 一级标题行（一、二、…六、）；② 小节标题白名单 SUBHEAD。"""
@@ -61,7 +88,8 @@ def set_cell_multiline(cell, text):
         for r in p0.runs[1:]:
             r._r.getparent().remove(r._r)
     else:
-        p0.add_run(lines[0])
+        run = p0.add_run(lines[0])
+        _apply_default_rpr(run._r)
     # v9：首段若本身是小节标题，强制加粗（锚定基准段格式）
     if lines[0].strip() in SUBHEAD:
         _ensure_bold(rpr)
@@ -139,7 +167,10 @@ def main(day_dir, base_docx, out_override=None):
     json_path = os.path.join(day_dir, ".process", "生成内容.json")
     if not os.path.exists(json_path):
         print(f"未找到 {json_path}，请先确认 Agent 已生成内容并写入 .process/")
-        return
+        return 2
+    if not os.path.exists(base_docx):
+        print(f"未找到基底 docx: {base_docx}")
+        return 2
     with open(json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
@@ -185,11 +216,27 @@ def main(day_dir, base_docx, out_override=None):
     else:
         inserted = 0
 
-    doc.save(out_path)
+    try:
+        doc.save(out_path)
+    except PermissionError:
+        print(f"[错误] 成品被占用，无法写入: {out_path}")
+        print("       处置：关闭 WPS/Word，或用第 3 参另存后再回写正式名（复盘 #54③）")
+        return 2
     os.chmod(out_path, 0o666)
     print(f"输出: {out_path}")
     print(f"缺失字段: {missing if missing else '无'}")
     print(f"插图: {inserted}/{len(pics)}")
+    if missing:
+        print(f"[退出码 1] 缺失 {len(missing)} 个字段，成品已写盘但不可直接转正")
+        return 1
+    elif inserted != len(pics):
+        print(f"[退出码 1] 图片插入 {inserted}/{len(pics)}，有 {len(pics) - inserted} 张未找到文件")
+        return 1
+    return 0
+
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
+    if len(sys.argv) < 3:
+        print("用法：python -P 渲染日报.py 当日目录 基底docx [输出路径]")
+        sys.exit(2)
+    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))

@@ -59,12 +59,14 @@ concepts:
     rule: col5（整改后照片）有图 = 已整改；无图 = 未整改
 
   质量安全分流:
-    meaning: 区分「质量问题」（不属安全隐患清单）与「安全问题」
-    authoritative: 隐患图片映射插入/scripts/match_verify.py          # L0 拦截
+    meaning: 区分「质量问题」（不属安全隐患清单）与「安全问题」；另将「直接处罚类」单列最高优先级
+    authoritative: 隐患图片映射插入/scripts/match_verify.py          # L0 拦截（l0_classify）
     wordlists:
       - 隐患图片映射插入/keywords/quality_strong.txt   # 命中 → 禁止插入
       - 隐患图片映射插入/keywords/quality_weak.txt     # 命中 → 降级待人工确认
       - 隐患图片映射插入/keywords/safety.txt
+      - 隐患图片映射插入/keywords/penalty.txt          # 2026-10-30 裁定：三族 15 词（安全帽 6 / 安全带 4 / 多孔插板 5）
+    penalty_rule: priority=penalty（最高）→ 清单侧零出现（不立行/不填整改要求/不插 col5/不计入封面统计与汇报条数）→ 产出 _处罚转办.json 转 监理处罚通知单
     consumers: [match_verify.py, check_keywords.py]
 
   楼栋顺序:
@@ -87,7 +89,7 @@ concepts:
     rule: 页数② == Σ页数①（机器勾稽）
 
   交付闸门:
-    meaning: 交付前的机器断言集合（A–K 共 12 项），全绿才放行
+    meaning: 交付前的机器断言集合（A、A2 与 B–L 共 13 项），全绿才放行
     authoritative: 安全隐患清单流水线-10月版/scripts/gate_deliver.py
     exit_codes: {0: 全绿放行, 1: 有 FAIL, 2: 用法错误}
 
@@ -95,14 +97,30 @@ concepts:
     meaning: 「产出物该长什么样」的规范性判据集合（与「隐患知识库」严格分离）
     authoritative: 检查点清单.xlsx
     generator: _lib/gen_checklist.py      # 标识符从代码提取，语义人工给定
-    note: 层位 ∈ {模板, 校验, 语义, 人工}；一条检查点只能有一个家（手册 §4.3 铁律5）
+    structure: 主表「检查点清单」= 生效 54 条（校验 51 + 人工 3）；附页「已吸收（模板层）」= 5 条
+    note: 层位 ∈ {模板, 校验, 语义, 人工}；一条检查点只能有一个家（手册 §4.3 铁律5）；
+          被模板钉死的条目移入附页，不占主表（铁律6「新增必删」）
 
   隐患知识库:
     meaning: 「世界上有哪些隐患」的领域知识（与「检查点」不同表）
     authoritative: D:/项目/黄石二中/监理日志/隐患库/隐患知识库_v3.0.csv
+    schema: 序号 | 隐患大类 | 触发关键词（= 别名集合，逗号分隔）| 标准整改措施
     consumers:
       - 隐患知识库补全/scripts/match_fill.py::DEFAULT_KB
       - 隐患图片映射插入/scripts/fill_content.py（MEASURES 九分类 + SPECIFIC_MAP）
+    audit: _lib/audit_kb_coverage.py      # 别名覆盖率审计（复用生产 match()，2026-10-17）
+    patch: _lib/kb_add_aliases.py         # 别名补录（写前备份 + 写后回读校验）
+    known_issues:
+      - 触发关键词无独立「别名」列，别名即关键词本身
+      - 两套大类口径并存（「临时用电」vs「十四、施工用电类」等），待归并
+      - >-
+        匹配三级 L1>L2>L3 存在四处缺陷（2026-10-17 实测 248 条）：
+        D1 套话尾巴参与匹配（#54「高处坠落」、#398「机械伤害」是关键词，而每条描述的风险句都含之）；
+        D2 序号优先而非具体性优先（#29「外脚手架」4字抢过 #114「密目式安全立网」7字）；
+        D3 关键词跨行污染（#329 卸料平台行含「电梯井口防护/预留洞口」；#63 含泛词「设备」）；
+        D4 L2 优先级错位（108/248 满足 L2 条件，仅 4 条轮到它）。
+      - L2 实测非「恒为 0」：248 条中 4 条（1.6%）独占救回；60 条小样本时为 0
+    audit_levels: _lib/analyze_match_levels.py   # 层级可达性诊断 + 策略模拟（--sim）
 
   items契约:
     meaning: 模型产出的 items.json 在写入 docx 之前必须满足的断言
@@ -155,13 +173,10 @@ stages:
     on_fail: 进 _待补全.json
     stop_for_human: true                # ★ 主要的人工出口
     drift: |
-      **已知漂移（2026-10-17 实测）**：SKILL.md §9 称 pics 步调用
-      scan_pics / match_verify / insert_pics / fill_content 四者，
-      但代码 do_pics() 目前**只调用 scan_pics + match_verify**，
-      未调用 insert_pics / fill_content。即当前链在 match 之后停住，
-      插图与内容补全实际由外部（人工/模型）另行调起。
-      → 处置方向二选一：① 把 insert+fill 接回 do_pics；② 回改 SKILL.md §9 描述。
-      未定前，INDEX 以代码为准（insert/fill 不属 pics 步）。
+      **功能缺口（2026-10-17 登记，文档已改真话）**：`do_pics()` 只做 scan + match，
+      产出 _scan/_match/_待补全 后即返回；`insert_pics.py`（插图）与 `fill_content.py`（补内容）
+      **不在链内**，仍需人工或另行调起。SKILL.md §9 已按此改写并补「pics 步功能缺口」一节。
+      若接回：`after` 的 `--pending` 须传空数组文件，且 insert / append 分两次单跑（避历史坑位 2）。
 
   - id: gen_items
     name: 模型生成 items.json（半成品填空场景 A）
@@ -228,7 +243,7 @@ stages:
     name: 交付闸门
     script: 安全隐患清单流水线-10月版/scripts/gate_deliver.py
     destructive: false
-    gate: A–K 共 12 项全绿
+    gate: A、A2 与 B–L 共 13 项全绿
     on_fail: 只出草稿，禁止交付（退出码 1）
     requires_before: 传 --before 排版前快照（A 项图片零丢失比对）
 
@@ -255,3 +270,11 @@ self_checks:
     status: ✅ 基线已建立（2026-10-17）——六个消费方（scan/verify/fill_content/sync_cover/
             scan_pics/extract）已全部改为委托 base_date.py，实测其内 `date.today()`
             代码清零（仅剩 1 处注释提及）；扫描器尚待固化为可执行脚本。
+
+audit_entry:
+  # 审计工具单一入口（2026-10-17 收敛：3 个脚本 → 1 个命令）
+  command: python _lib/audit.py <gaps|kb|levels> [参数]
+  subcommands:
+    gaps: 手册痛点/遗留点体检（11 项，当前 11/11 PASS）
+    kb: 知识库别名覆盖率（复用生产 match()）
+    levels: 匹配层级可达性 + 策略模拟（--sim）

@@ -162,7 +162,9 @@ need = bool(leftover) or blank > 0      # 昨日已闭环但今日仍在行内 �
 
 ---
 
-## 5. 交付闸门（A、A2 与 B–L 共 14 项，全绿才放行）
+## 5. 交付闸门（A、A2 与 B–L 共 13 项，全绿才放行）
+
+> 项数口径（2026-11-14 复核）：`gate_deliver.py` 实际断言 ID = `A`、`A2`、`B`…`L`（11 个）= **13 项**。此前本节写「14 项」系笔误，以代码为准。
 
 `gate_deliver.py` 在 `report` 之后、交付之前无条件执行，**全部断言通过才输出最终文件**（退出码 0=放行 / 1=有 FAIL / 2=用法错误）。
 
@@ -286,12 +288,24 @@ need = bool(leftover) or blank > 0      # 昨日已闭环但今日仍在行内 �
 | **本 skill** | **唯一主入口**。工序只在 `run_hazard.py` 的 `STEPS` 定义一处 |
 | `监理日志日常流水线` | **不再是隐患链入口**。改任「日常工作总纲」：承载 `§0启动契约.md` / `默认策略.md` / `初始化约束.md` 三份两链共用真源，并作为业务经验与治理铁律的权威来源。其正文中的隐患工序清单已标注为历史，**执行一律以本 skill 为准** |
 | `_pipeline/run.py` + `_pipeline/PHASE0-工序全景.md` | **冻结归档为历史材料**（不删除）。它是本 skill 重建前的取证产物，保留供追溯，**不得再作为入口调用** |
-| `隐患图片映射插入` | 保留为素材库与实现层；`pics` 步调用其 `scan_pics.py` / `match_verify.py` / `insert_pics.py` / `fill_content.py` |
+| `隐患图片映射插入` | 保留为素材库与实现层。**⚠ `pics` 步当前只调用 `scan_pics.py` + `match_verify.py`（scan + match 到此为止）**；`insert_pics.py` / `fill_content.py` **不在链内**，需另行调起（见下方「pics 步功能缺口」） |
 | `隐患图片映射插入` 的 `run_pipeline.py` | **禁止直接跑**（一遍跑必产生重复新增行），走本 skill 的 `pics` 步 |
 | `安全隐患排版修改` | 保留为实现层；`layout` 步**优先调用本 skill 自带的 `unify_pics.py`**（图片统一 6.0×5.0，容差内跳过），旧链路仅降级 |
 | `hazard-crossday-dedup` / `hazard-rectification-stat` / `安全隐患汇报生成` | 保留为实现层，分别承接 `dedup` / `stat` / `report` 步；**不得各自另立工序** |
 | `隐患图片映射插入` 的 L0（`penalty.txt`） | `pics` 步执行时对**安全帽 / 安全带 / 多孔插板**硬拦截，产出 `_处罚转办.json`；**这三类不属于本清单业务**，清单侧零出现 |
 | `监理处罚通知单` 的 `penalty_to_fine.py` | 承接 `_处罚转办.json` 出处罚单**草稿**（按族合并、只附照片+文字描述、不写整改要求）；不占正式编号、不入 `3、处罚单\`，核定后人工改名归档 |
+
+### ⚠ pics 步功能缺口（2026-10-17 实测登记 · 2026-11-14 复核仍在，勿当已自动化）
+
+`do_pics()` 目前**只做 scan + match**，产出 `_scan.json` / `_match.json` / `_待补全.json` 后即返回。
+
+**未在链内的两件事**：
+1. `insert_pics.py` —— 插图（col3 新行 / col5 整改图）
+2. `fill_content.py` —— 按 kw 生成 col2/col4 三段式
+
+**含义**：交付前的「插图 + 补内容」仍需人工或另行调起。文档此前称「pics 步调用四者」，与代码不符，**以本说明为准**。
+
+**2026-11-14 复核结论（v2.0 回灌时验）**：`AISkills` 与 `AISkills_v2` 两侧 `run_hazard.py::do_pics()` 实现一致，均只调 `scan_pics` + `match_verify` 后 `return`；本缺口**真实存在**，非版本漂移造成的假象。v2.0 分支的 SKILL.md 曾保留此告警，回灌 main 时未带入，现补回。
 
 ---
 

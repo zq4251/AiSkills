@@ -12,13 +12,14 @@ check_consistency.py —— SKILL.md 与模板 docx 的一致性机械核验
 用法：
     python -P check_consistency.py                # 核验，退出码 0/1/2
     python -P check_consistency.py --json         # 附加 JSON 结果
+    python -P check_consistency.py --template <模板docx>  # 指定模板副本（测试用）
     python -P check_consistency.py --day <当日目录>  # 额外核验当日交付件
 
-退出码（三色约定）：
-    0 = 全部一致
+退出码（v2.0 · 2026-10-17 假绿修复）：
+    0 = 全部一致（且类目数核验确实执行）
     1 = 存在不一致（需修正 SKILL.md 或模板）
-    2 = 前置缺失（文件找不到）
-    3 = 解析异常
+    2 = 前置缺失 / 类目数核验未执行（模板分节解析失败）——**不再与"全部一致"混为一谈**
+    3 = 运行时异常（缺 python-docx 等）
 
 依赖：受管 venv（含 python-docx）
     C:\\Users\\张谦\\.workbuddy\\binaries\\python\\envs\\default\\Scripts\\python.exe
@@ -167,7 +168,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true", help="附加输出 JSON 结果")
     ap.add_argument("--day", default=None, help="额外核验的当日目录（可选）")
+    ap.add_argument("--template", default=TEMPLATE_DOCX,
+                    help="模板 docx 路径（默认技能内模板；测试时可指向副本）")
     args = ap.parse_args()
+    template_docx = args.template
 
     problems = []
     report = []
@@ -176,8 +180,8 @@ def main():
     if not os.path.isfile(SKILL_MD):
         print(f"[前置缺失] 找不到 {SKILL_MD}", file=sys.stderr)
         sys.exit(EXIT_NO_PREREQ)
-    if not os.path.isfile(TEMPLATE_DOCX):
-        print(f"[前置缺失] 找不到模板 {TEMPLATE_DOCX}", file=sys.stderr)
+    if not os.path.isfile(template_docx):
+        print(f"[前置缺失] 找不到模板 {template_docx}", file=sys.stderr)
         sys.exit(EXIT_NO_PREREQ)
 
     with open(SKILL_MD, "r", encoding="utf-8") as f:
@@ -188,10 +192,13 @@ def main():
     report.append("=" * 60)
 
     # --- 1. 模板实测 ---
-    n_proc, n_matr, cats, _ = count_template_categories(TEMPLATE_DOCX)
+    degraded = False
+    n_proc, n_matr, cats, _ = count_template_categories(template_docx)
     if n_proc is None:
-        report.append("[模板实测] ⚠ 未能切分工序/材料分节，跳过类目数比对")
-        report.append(f"          共检出类目名 {len(cats)} 条")
+        degraded = True
+        report.append("[模板实测] ✗ 未能切分工序/材料分节 → 类目数核验未执行")
+        report.append(f"          共检出类目名 {len(cats)} 条（未分类）")
+        report.append("          处置：检查模板 docx 的分节标题（须含「材料」且非（中文数字）类目行）")
     else:
         report.append(f"[模板实测] 工序 {n_proc} 类 / 材料 {n_matr} 类 "
                       f"/ 合计 {n_proc + n_matr} 类目")
@@ -232,25 +239,34 @@ def main():
 
     # --- 6. 结论 ---
     report.append("-" * 60)
-    if problems:
+    if degraded:
+        report.append("【结论】类目数核验未执行（模板分节解析失败）——退出码 2，不得视为通过")
+        if problems:
+            report.append(f"        另有不一致 {len(problems)} 项：")
+            for p in problems:
+                report.append(f"  ✗ {p}")
+    elif problems:
         report.append(f"【结论】不一致 {len(problems)} 项：")
         for p in problems:
             report.append(f"  ✗ {p}")
     else:
-        report.append("【结论】全部一致 ✓")
+        report.append("【结论】全部一致 ✓（类目数核验已执行）")
     report.append("=" * 60)
 
     print("\n".join(report))
 
     if args.json:
         print(json.dumps({
-            "template": {"工序": n_proc, "材料": n_matr},
+            "template": {"工序": n_proc, "材料": n_matr, "path": template_docx},
+            "degraded": degraded,
             "truth": truth,
             "stale": [{"line": l, "value": v, "kind": k} for l, v, k, _ in stale],
             "undefined_symbols": unknown,
             "problems": problems,
         }, ensure_ascii=False, indent=2))
 
+    if degraded:
+        sys.exit(EXIT_NO_PREREQ)          # 2：核验未执行，不得当通过
     sys.exit(EXIT_INCONSISTENT if problems else EXIT_OK)
 
 

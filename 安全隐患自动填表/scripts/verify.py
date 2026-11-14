@@ -16,11 +16,19 @@ from docx.oxml.ns import qn
 
 # ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
 def _load_base_date():
+    """导入 `_lib/base_date.py`。**本仓优先**（2026-10-17 v2.0 隔离改造）：
+    先自 __file__ 上溯找含 `_lib` 的本仓根，再退 AISKILLS_ROOT，最后退 live 默认路径。"""
     try:
         import base_date as _b
         return _b
     except ImportError:
-        _lib = os.path.join(os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        _root, _p = None, os.path.dirname(os.path.abspath(__file__))
+        for _ in range(4):
+            if os.path.isdir(os.path.join(_p, '_lib')):
+                _root = _p
+                break
+            _p = os.path.dirname(_p)
+        _lib = os.path.join(_root or os.environ.get('AISKILLS_ROOT') or r'C:\Users\张谦\AISkills', '_lib')
         if _lib not in sys.path:
             sys.path.insert(0, _lib)
         import base_date as _b

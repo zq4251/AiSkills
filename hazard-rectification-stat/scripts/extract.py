@@ -14,12 +14,19 @@ from docx.oxml.ns import qn
 
 # ── 基准日单一实现（2026-10-17 统一；权威 = AISkills/_lib/base_date.py）──────
 def _load_base_date():
+    """导入 `_lib/base_date.py`。**本仓优先**（2026-10-17 v2.0 隔离改造）。"""
     try:
         import base_date as _b
         return _b
     except ImportError:
         import os as _os
-        _lib = _os.path.join(_os.environ.get('AISKILLS_ROOT', r'C:\Users\张谦\AISkills'), '_lib')
+        _root, _p = None, _os.path.dirname(_os.path.abspath(__file__))
+        for _ in range(4):
+            if _os.path.isdir(_os.path.join(_p, '_lib')):
+                _root = _p
+                break
+            _p = _os.path.dirname(_p)
+        _lib = _os.path.join(_root or _os.environ.get('AISKILLS_ROOT') or r'C:\Users\张谦\AISkills', '_lib')
         if _lib not in sys.path:
             sys.path.insert(0, _lib)
         import base_date as _b

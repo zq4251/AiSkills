@@ -9,6 +9,18 @@ from docx.oxml.ns import qn
 
 GOLD_DIR = r"D:\项目\黄石二中\监理日志\黄金基底"
 GOLD_SIG = os.path.join(GOLD_DIR, "format_signature.json")
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SIG_V3 = os.path.join(SKILL_DIR, "黄金基底签名_v3.json")
+
+
+def _sig_path():
+    """签名解析优先级：环境变量 DAILY_SIG > 技能内 v3 > 项目内 v2。"""
+    env = os.environ.get("DAILY_SIG")
+    if env and os.path.isfile(env):
+        return env
+    if os.path.isfile(SIG_V3):
+        return SIG_V3
+    return GOLD_SIG
 
 SECTION_ROW = {
     "人员机械": (4, 5),
@@ -18,6 +30,11 @@ SECTION_ROW = {
     "今日进度完成情况": (13,),
     "明日计划分析": (15,),
 }
+
+# R9 区域聚合体例校验（规则 #7.1）的**生效日** —— 早于该日的历史样本豁免。
+# 依据：规则 #7 写于 2026-09-07，但 V1 实测近 8 日（10/20–10/27）8 天里 7 天
+# 退化为「一条一段」；首个真聚合样本为 2026-10-27。故以该日为界，之前样本不追溯。
+REGION_RULE_EFFECTIVE = "2026-10-27"
 
 def parse_input(path):
     sec_counts = {}
@@ -83,12 +100,58 @@ def tc_at(row_sig, row_xml, ci):
         col += span
     return None, None
 
+def _tblpr_hash(tbl):
+    """与 gen_format_sig.py 同算法：剥离 xmlns 后序列化取 sha1。"""
+    import hashlib
+    import re as _re
+    from xml.etree import ElementTree as ET
+    pr = tbl._tbl.tblPr
+    if pr is None:
+        return None
+    xml = ET.tostring(pr, encoding="unicode")
+    xml = _re.sub(r'\s+xmlns(:\w+)?="[^"]*"', "", xml)
+    return hashlib.sha1(xml.encode("utf-8")).hexdigest()
+
+
+def _body_paras(doc):
+    """表外段落（body 直接子级 w:p）→ [(text, rpr摘要)]，仅取非空段。"""
+    out = []
+    for child in doc.element.body.iterchildren():
+        if child.tag != qn('w:p'):
+            continue
+        txt = "".join(t.text or "" for t in child.iter(qn('w:t'))).strip()
+        if not txt:
+            continue
+        rpr = None
+        for r in child.iter(qn('w:r')):
+            rpr_el = r.find(qn('w:rPr'))
+            if rpr_el is not None:
+                rf = rpr_el.find(qn('w:rFonts'))
+                sz = rpr_el.find(qn('w:sz'))
+                rpr = (rf.get(qn('w:eastAsia')) if rf is not None else None,
+                       sz.get(qn('w:val')) if sz is not None else None,
+                       rpr_el.find(qn('w:b')) is not None)
+            break
+        out.append((txt, rpr))
+    return out
+
+
 def verify_gold(doc):
-    """与黄金基底签名逐项比对，返回 issues 列表（空=一致）"""
-    with open(GOLD_SIG, "r", encoding="utf-8") as f:
+    """与黄金基底签名逐项比对，返回 issues 列表（空=一致）。
+
+    v3 签名（技能内 黄金基底签名_v3.json）新增断言：
+      列宽 / 表格属性哈希 / 表外段落 / 逐格 state（run|empty）/ 标签行取自签名。
+    v2 签名仅断言行列/合并/标签行/填充格字体/页面设置（原逻辑保留）。
+    """
+    sig_path = _sig_path()
+    if not os.path.exists(sig_path):
+        return [f"签名文件不存在: {sig_path}（无法执行格式比对）"]
+    with open(sig_path, "r", encoding="utf-8") as f:
         sig = json.load(f)
+    v = int(sig.get("version", 2))
     issues = []
-    # 1 行列数（表0 严格；表1 附件表行数=ceil(图片数/2) 动态生成，仅校验列数）
+
+    # 1 行列数（表0 严格；附件表行数动态，仅校验列数）
     for tb_sig, tb in zip(sig["tables"], doc.tables):
         if tb_sig["index"] == 0:
             if (len(tb.rows), len(tb.columns)) != (tb_sig["rows"], tb_sig["cols"]):
@@ -97,6 +160,7 @@ def verify_gold(doc):
             if len(tb.columns) != tb_sig["cols"]:
                 issues.append(f"表{tb_sig['index']} 列数 {len(tb.columns)} ≠ 黄金版 {tb_sig['cols']}")
     t0, t0_sig = doc.tables[0], sig["tables"][0]
+
     # 2 合并跨度
     for ri, (row_sig, row) in enumerate(zip(t0_sig["rows_cells"], t0.rows)):
         for ci, (c_sig, tc) in enumerate(zip(row_sig, row._tr.findall(qn('w:tc')))):
@@ -104,35 +168,94 @@ def verify_gold(doc):
             gs = pr.find(qn('w:gridSpan')) if pr is not None else None
             span = int(gs.get(qn('w:val'))) if gs is not None else 1
             if span != c_sig["gridSpan"]:
-                issues.append(f"R{ri}C{ci} 合并跨度 {span} ≠ 黄金版 {c_sig['gridSpan']}")
-    # 3 标签行文本
-    for ri, exp in LABELS.items():
+                issues.append(f"R{ri}C{ci} 合并跨度 {span} ≠ {c_sig['gridSpan']}")
+
+    # 3 逐格字体（v3 按 state 全覆盖；v2 走 FILL_CELLS）
+    if v >= 3:
+        # 按 tc 逐一比对（合并格在签名中也是按 tc 记录，避免 tc_at 逻辑列映射错位）
+        for ri, row_sig in enumerate(t0_sig["rows_cells"]):
+            for ci, (c_sig, tc) in enumerate(zip(row_sig, t0.rows[ri]._tr.findall(qn('w:tc')))):
+                if c_sig.get("state") != "run":
+                    continue
+                ps = tc.findall(qn('w:p'))
+                runs = ps[0].findall(qn('w:r')) if ps else []
+                if not runs:
+                    issues.append(f"R{ri}C{ci} 黄金版有字体 run，现无 run（格式属性丢失）")
+                    continue
+                exp = c_sig.get("run_fmt")
+                if not exp:
+                    continue
+                exp_cmp = {k: exp.get(k) for k in ("ascii", "eastAsia", "sz", "szCs")}
+                got = run_fmt_of(runs[0])
+                if got != exp_cmp:
+                    issues.append(f"R{ri}C{ci} 字体不符: {got} ≠ 黄金版 {exp_cmp}")
+    else:
+        for (ri, ci) in FILL_CELLS:
+            c_sig, tc = tc_at(t0_sig["rows_cells"][ri], t0.rows[ri]._tr, ci)
+            if tc is None:
+                continue
+            ps = tc.findall(qn('w:p'))
+            runs = ps[0].findall(qn('w:r')) if ps else []
+            if not runs:
+                issues.append(f"R{ri}C{ci} 无 run（格式属性丢失）")
+                continue
+            exp = (c_sig or {}).get("run_fmt")
+            if not exp:
+                continue
+            exp_cmp = {k: exp.get(k) for k in ("ascii", "eastAsia", "sz", "szCs")}
+            got = run_fmt_of(runs[0])
+            if got != exp_cmp:
+                issues.append(f"R{ri}C{ci} 字体不符: {got} ≠ 黄金版 {exp_cmp}")
+
+    # 4 标签行文本（v3 取签名 labels；v2 用内置 LABELS）
+    if v >= 3:
+        label_map = sig.get("labels") or {}
+    else:
+        label_map = {str(k): val for k, val in LABELS.items()}
+    for ri_s, exp in label_map.items():
+        ri = int(ri_s)
+        if ri >= len(t0.rows):
+            continue
         got = t0.rows[ri].cells[0].text.strip()
         if got != exp:
             issues.append(f"标签行 R{ri} 被改动: {got!r} ≠ {exp!r}")
-    # 4 填充格字体属性
-    for (ri, ci) in FILL_CELLS:
-        c_sig, tc = tc_at(t0_sig["rows_cells"][ri], t0.rows[ri]._tr, ci)
-        if tc is None:
-            continue
-        ps = tc.findall(qn('w:p'))
-        runs = ps[0].findall(qn('w:r')) if ps else []
-        if not runs:
-            issues.append(f"R{ri}C{ci} 无 run（格式属性丢失）")
-            continue
-        exp = (c_sig or {}).get("run_fmt")
-        if not exp:
-            continue
-        exp_cmp = {k: exp.get(k) for k in ("ascii", "eastAsia", "sz", "szCs")}
-        got = run_fmt_of(runs[0])
-        if got != exp_cmp:
-            issues.append(f"R{ri}C{ci} 字体不符: {got} ≠ 黄金版 {exp_cmp}")
+
     # 5 页面设置
     sec, ps = doc.sections[0], sig.get("page", {})
     for k, got in (("page_width", sec.page_width), ("page_height", sec.page_height),
                    ("left_margin", sec.left_margin), ("top_margin", sec.top_margin)):
         if ps.get(k) is not None and got != ps[k]:
             issues.append(f"页面 {k} {got} ≠ 黄金版 {ps[k]}")
+
+    # 6 v3 新增：列宽
+    if v >= 3:
+        for tb_sig, tb in zip(sig["tables"], doc.tables):
+            exp_w = tb_sig.get("col_widths") or []
+            got_w = []
+            for ci in range(len(tb.columns)):
+                w = tb.columns[ci].width
+                got_w.append(int(w) if w else None)
+            if len(got_w) != len(exp_w):
+                issues.append(f"表{tb_sig['index']} 列数 {len(got_w)} ≠ 黄金版 {len(exp_w)}")
+            else:
+                for ci, (g, e) in enumerate(zip(got_w, exp_w)):
+                    if e is not None and g != e:
+                        issues.append(f"表{tb_sig['index']} 列{ci} 列宽 {g} ≠ 黄金版 {e}")
+
+        # 7 v3 新增：表格属性哈希
+        for tb_sig, tb in zip(sig["tables"], doc.tables):
+            exp_h = tb_sig.get("tblPr_hash")
+            if exp_h and _tblpr_hash(tb) != exp_h:
+                issues.append(f"表{tb_sig['index']} 表格属性（边框/底纹/样式）与黄金版不一致")
+
+        # 8 v3 新增：表外段落
+        exp_body = [(p["text"], (p.get("rpr") or {}).get("eastAsia"),
+                     (p.get("rpr") or {}).get("sz"), (p.get("rpr") or {}).get("b"))
+                    for p in sig.get("body_paragraphs", []) if p.get("text")]
+        got_body = [(t, (r or (None, None, None))[0], (r or (None, None, None))[1],
+                     (r or (None, None, None))[2]) for t, r in _body_paras(doc)]
+        if got_body != exp_body:
+            issues.append(f"表外段落与黄金版不一致: 黄金版 {len(exp_body)} 段 / 现件 {len(got_body)} 段")
     return issues
 
 def style_report(t):
@@ -234,95 +357,225 @@ def numbering_report(t):
                     ok = False
                 nums.append(n)
                 expected = n + 1
-        rep.append(f"  {label} 编号 {'连续 ✓' if ok else '异常: ' + str(nums)}")
+        rep.append(f"  {label} 编号 {'连续 ✓' if ok else '✗ 异常: ' + str(nums)}")
     return rep
 
-REGION_RANK = {"3#教学楼": 1, "5#综合楼": 2, "6#及9#楼地下室": 3,
-               "8#宿舍楼": 4, "室外工程": 5}
-REGION_TAIL = ("材料及试块取样送检", "检查及会议配合", "其他",
-               "11#配电房",           # C-01 合法楼栋枚举（9/12 实例）
-               "室外及其他区域")      # 旧别名，建议统一为「室外工程」
+def _item_covered(item, body):
+    """骨架条目是否已在该段正文中落笔（关键词命中法 · 复盘 #52⑤ 口径）。
 
+    做法：取条目中的**实词片段**（中文连续 ≥2 字 + 数字规格），逐个在正文里找。
+    命中**任一**实词片段即视为已落笔 —— 因模型会改写句式（「8#-1 一层挤塑板钢丝网片验收」
+    → 正文「对8-1#女生宿舍一层挤塑板及钢丝网片开展验收，…」），逐字比对必然失败。
 
-def region_report(t, in_n=0):
-    """11 R9 区域聚合体例检查（SKILL.md 规则 #7.1，2026-10-27）。
-    判据：①段头「N、区域名：」全角冒号 ②N 从 1 连续 ③楼栋段序 3#→5#→6#及9#→8#→室外
-         ④段内 (n) 从 1 连续 ⑤段内条目合计 >= input 行数（覆盖率）⑥「其他」为末段。
-    返回 (报告行列表, 失败项列表)。
+    ⚠ 不读图、纯文本比对（禁读图 C-23）。
     """
-    rep = ["【区域聚合】R9 现场巡视与验收（规则 #7.1）"]
-    fail = []
-    txts = cell_paras(t.rows[9].cells[0])
+    if not item or not body:
+        return False
+    # 去掉楼栋 token 与常见虚词，只留实词片段
+    t = re.sub(r"[0-9#＃\-－—–、，,。；;：:（）()\[\]【】\s/／]+", " ", item)
+    frags = [f for f in t.split(" ") if len(f) >= 2]
+    if not frags:
+        return False
+    body_norm = re.sub(r"[0-9#＃\-－—–、，,。；;：:（）()\[\]【】\s/／]+", "", body)
+    for f in frags:
+        if f in body_norm:
+            return True
+    # 再试 2 字滑窗（实词被改写时仍能命中）
+    for f in frags:
+        for i in range(len(f) - 1):
+            if len(f[i:i + 2]) >= 2 and f[i:i + 2] in body_norm:
+                return True
+    return False
+
+
+def _day_iso(day_dir):
+    """当日目录 → ISO 日期；失败返回 ''。
+
+    兼容两种目录形态：
+      ① 生产形态  …\\2026年10月\\10月27日   （上级含「YYYY年M月」）
+      ② 沙盒/夹具 …\\10月13日               （上级无年月，取**当年 10 月**）
+    ② 的年份取法：优先自「YYYY年M月」形式的祖先目录找；找不到则用**文件 mtime 的年**，
+    再退 `datetime.date.today().year`。夹具目录名含「M月D日」→ 月日可靠，年份按 mtime。
+    """
+    import re
+    base = os.path.basename(os.path.normpath(day_dir))
+    m = re.fullmatch(r"(\d{1,2})月(\d{1,2})日", base)
+    if not m:
+        return ""
+    mo, dy = int(m.group(1)), int(m.group(2))
+    parent = os.path.basename(os.path.dirname(os.path.normpath(day_dir)))
+    my = re.fullmatch(r"(\d{4})年(\d{1,2})月", parent)
+    if my:
+        return "%04d-%02d-%02d" % (int(my.group(1)), mo, dy)
+    # 形态②：向上找「YYYY年M月」祖先；找不到则用目录 mtime 的年 + 当年
+    p = os.path.dirname(os.path.normpath(day_dir))
+    for _ in range(3):
+        nm = os.path.basename(p)
+        mm = re.fullmatch(r"(\d{4})年(\d{1,2})月", nm)
+        if mm:
+            return "%04d-%02d-%02d" % (int(mm.group(1)), mo, dy)
+        p = os.path.dirname(p)
     try:
-        i0 = next(i for i, x in enumerate(txts) if x.strip() == "现场巡视与验收")
-    except StopIteration:
-        rep.append("  ○ 未找到「现场巡视与验收」子标题，跳过")
-        return rep, []
-    seg = []
-    for x in txts[i0 + 1:]:
-        s = x.strip()
-        if s.startswith("二、") or s == "材料进场":
-            break
-        if s:
-            seg.append(s)
-    if not seg:
-        rep.append("  ○ 该小节为空，跳过")
-        return rep, []
+        import datetime
+        y = datetime.date.fromtimestamp(os.stat(day_dir).st_mtime).year
+    except Exception:
+        y = datetime.date.today().year
+    return "%04d-%02d-%02d" % (y, mo, dy)
 
-    heads, total_items = [], 0
-    for s in seg:
-        m = re.match(r"^(\d+)、([^：:]{2,16})([：:])", s)
-        if not m:
-            fail.append(f"段头不合规（应「N、区域名：」）: {s[:24]}")
+
+def region_group_report(t, day_dir):
+    """11 R9 区域聚合体例校验（2026-10-27 新增 · 规则 #7.1）
+
+    背景：规则 #7（2026-09-07）与复盘 #52③ 早已写明「区域聚合 + (1)(2)(3) 子序号」，
+    但**只写在文档里 → 执行退化**：V1 实测近 8 日（10/20–10/27）生产日报的 R9
+    现场巡视段 8 天里 7 天退化为「一条一段 + 楼栋作前缀」，同楼栋连出多段不合并。
+    故此处补**机器校验**（4 项）：
+
+      ① 段头格式      `^\\d+、<区域名>：`（区域名 2–14 字）
+      ② 段内子序号    (1)…(n) 连续、无跳号/重号
+      ③ 每组独立起算  每段子序号须从 (1) 开始（复盘 #52③）
+      ④ 覆盖率        段内条目数 == 预分组骨架该段的条目数（复盘 #53②
+                       「以覆盖率复核为准」；素材 = `region_group.py` 预分组）
+
+    ④ 的素材来自 `region_group.py` 的**同一套**归段逻辑 → 校验与生成同源，
+    不会出现「生成用 A 口径、校验用 B 口径」的假阳性。
+
+    **生效日期**：2026-10-27（含）。此前产出的日报**豁免**本校验 —— 那些样本
+    本就未聚合，若一并拦下会把「新增校验」变成「历史返工」，且 10/13、10/14
+    两个回归夹具（本就未聚合）会恒红。故早于生效日的样本只作陈述、不阻断。
+
+    返回 (报告行 list, 失败项 list)。失败项非空 → 交付闸门不通过。
+    """
+    rep = ["【区域聚合】R9 现场巡视段体例校验"]
+    fails = []
+
+    iso = _day_iso(day_dir)
+    if iso and iso < REGION_RULE_EFFECTIVE:
+        rep.append(f"  ○ 本样本 {iso} 早于规则 #7.1 生效日 {REGION_RULE_EFFECTIVE}"
+                   " → 豁免（历史样本未聚合属既成事实，不阻断）")
+        return rep, fails
+
+    # ── 取 R9 现场巡视段的段列表 ──
+    paras = [p.text.strip() for p in t.rows[9].cells[0].paragraphs if p.text.strip()]
+    sec, segs = None, []
+    for txt in paras:
+        if txt == "现场巡视与验收":
+            sec = "accept"
             continue
-        num, name, colon = int(m.group(1)), m.group(2), m.group(3)
-        heads.append((num, name))
-        if colon != "：":
-            fail.append(f"段头冒号非全角: {name}")
-        subs = [int(x) for x in re.findall(r"[（(](\d+)[)）]", s)]
+        if txt in ("二、材料进场", "三、安全巡查"):
+            sec = None
+            continue
+        if sec != "accept":
+            continue
+        m = re.match(r"^(\d+)、([^：:]{2,16})([：:])", txt)
+        if m:
+            segs.append({"序号": int(m.group(1)), "段名": m.group(2),
+                          "正文": txt[m.end():], "全文": txt,
+                          "冒号": m.group(3)})
+            if m.group(3) != "：":
+                fails.append(f"段「{m.group(2)}」段头冒号非全角「：」")
+    if not segs:
+        rep.append("  （R9 现场巡视段无编号段，跳过）")
+        return rep, fails
+
+    # ── ① 段头格式 + ② 子序号连续 + ③ 每组从 (1) 起算 ──
+    for s in segs:
+        subs = [int(x) for x in re.findall(r"\((\d+)\)", s["正文"])]
         if not subs:
-            fail.append(f"缺子序号 (1): {name}")
-        elif subs != list(range(1, len(subs) + 1)):
-            fail.append(f"段内 (n) 未从 1 连续: {name} → {subs}")
-        total_items += len(subs)
+            fails.append(f"段「{s['段名']}」无 (n) 子序号（规则 #7.1⑤：单项亦加 (1)）")
+            s["子序号"] = []
+            continue
+        s["子序号"] = subs
+        if subs[0] != 1:
+            fails.append(f"段「{s['段名']}」子序号未从 (1) 起算（复盘 #52③）: {subs}")
+        if subs != list(range(1, len(subs) + 1)):
+            fails.append(f"段「{s['段名']}」子序号不连续: {subs}")
+    # 段序号连续（1,2,3…）
+    seg_nums = [s["序号"] for s in segs]
+    if seg_nums != list(range(1, len(seg_nums) + 1)):
+        fails.append(f"区域段序号不连续: {seg_nums}")
 
-    nums = [h[0] for h in heads]
-    if nums != list(range(1, len(nums) + 1)):
-        fail.append(f"段号不连续: {nums}")
+    # ── ①b 段名在枚举内 + 段序正确（规则 #7.1①⑥）──
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import region_group as _rg
+        _ORDER = [n for n, _ in _rg.R9_REGION_ORDER]
+        _RANK = {n: i for i, n in enumerate(_ORDER)}
+    except Exception:
+        _ORDER, _RANK = [], {}
+    if _RANK:
+        ranks = []
+        for s in segs:
+            name = s["段名"]
+            if name in _RANK:
+                ranks.append((_RANK[name], name))
+            elif re.match(r"^8-[1-5]#", name) or name.startswith(("8-1#、", "8-3#、")):
+                fails.append(f"8# 区段名应合并为「8#宿舍楼」，实际: {name}")
+            else:
+                fails.append(f"段名不在真源枚举: {name}")
+        rv = [r[0] for r in ranks]
+        if rv != sorted(rv):
+            fails.append("楼栋段序错（应 3#→5#→6#及9#→8#→室外→取样送检→检查会议→其他）: "
+                         + "→".join(r[1] for r in ranks))
+        # 「其他」恒为末段
+        if any(s["段名"] == "其他" for s in segs) and segs[-1]["段名"] != "其他":
+            fails.append("「其他」段应为末段")
 
-    ranks = []
-    for num, name in heads:
-        if name in REGION_RANK:
-            ranks.append((REGION_RANK[name], name))
-        elif re.match(r"^8-[1-5]#", name) or name.startswith("8-1#、") or name.startswith("8-3#、"):
-            fail.append(f"8# 区段名应合并为「8#宿舍楼」，实际: {name}")
-        elif name not in REGION_TAIL:
-            fail.append(f"段名不在真源枚举: {name}")
-    rv = [r[0] for r in ranks]
-    if rv != sorted(rv):
-        fail.append("楼栋段序错（应 3#→5#→6#及9#→8#→室外）: " + "→".join(r[1] for r in ranks))
+    # ── ④ 覆盖率：**软提示 ○（不阻断）**，与 V1 口径一致 ──
+    # ⚠ 覆盖率**无法机器 1:1 对账**：① 一行 input 可拆成多个 (n) 子项
+    # （10/27 实况：3#教学楼 骨架 2 行 → 正文 3 子项，因一行含两项验收）；
+    # ② 多行可合并为 1 条（会议类，9/22「其他」段实况）；
+    # ③ 模型改写句式后关键词可能不命中 → **不得作硬性阻断**（V1 结论，复盘 #53②
+    # 「以覆盖率复核为准」＝人工复核）。故本项只出 ○ 提示，由 Agent/人工逐行复核。
+    # 本方增量：用 `region_group.py` 的**预分组骨架**做逐条关键词命中（复盘 #52⑤ 口径），
+    # 比「计数对比」更能指出**具体漏哪条**，但仍**不阻断**。
+    cov_notes = []
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import region_group as _rg
+        sk = _rg.build_skeleton(day_dir)
+        skeleton = sk["区域预分组"]
+    except Exception as e:
+        rep.append(f"  ○ 覆盖率跳过（预分组不可用: {type(e).__name__}）")
+        skeleton = None
 
-    if any(h[1] == "其他" for h in heads) and heads[-1][1] != "其他":
-        fail.append("「其他」段应为末段")
+    if skeleton is not None:
+        body_by_seg = {s["段名"]: s["全文"] for s in segs}
+        for name, items in skeleton.items():
+            body = body_by_seg.get(name)
+            if body is None:
+                cov_notes.append(f"预分组段「{name}」在正文中未见（{len(items)} 条待人工确认是否落笔）")
+                continue
+            for it in items:
+                if not _item_covered(it, body):
+                    cov_notes.append(f"段「{name}」未命中骨架条目: {it[:26]}")
+        for s in segs:
+            if s["段名"] not in skeleton:
+                cov_notes.append(f"正文段「{s['段名']}」不在预分组骨架内（段名或归属需人工复核）")
+        if cov_notes:
+            rep.append("  ○ 覆盖率提示 %d 项（不阻断，须人工复核）：" % len(cov_notes))
+            for c in cov_notes[:8]:
+                rep.append("     - " + c)
+            if len(cov_notes) > 8:
+                rep.append("     ... 其余 %d 项省略" % (len(cov_notes) - 8))
+        else:
+            rep.append("  ○ 覆盖率：骨架条目全部在对应段命中 ✓（仅供参考，不阻断）")
 
-    # 覆盖率不计入硬性：1 行可拆多条目、多行可合并为 1 条（会议类），
-    # 无法机器 1:1 对账 → 按复盘 #53② 降为提示，由 Agent/人工逐行复核。
-    cov_note = ""
-    if in_n and total_items < in_n:
-        cov_note = (f"  ○ 段内 (n) 合计 {total_items} < 输入 {in_n} 行"
-                    "（多行合并/单行拆分均属正常，须人工复核覆盖率）")
-
-    rep.append(f"  段数 {len(heads)}｜段内 (n) 合计 {total_items}｜输入 {in_n} 行")
-    rep.append("  " + " / ".join(f"{n}、{nm}" for n, nm in heads))
-    if fail:
-        rep.append(f"  ✗ 共 {len(fail)} 项：")
-        for x in fail[:10]:
-            rep.append("   - " + x)
+    # ── 报告 ──
+    for s in segs:
+        subs = s.get("子序号")
+        rep.append("  %d、%s：%s" % (
+            s["序号"], s["段名"],
+            ("子序号 " + "、".join("(%d)" % x for x in subs)) if subs else "✗ 无子序号"))
+    if not fails:
+        rep.append("  段头格式/全角冒号/段号连续/段名枚举/段序/子序号连续/每组从(1)起算 全部符合 ✓")
     else:
-        rep.append("  段头/段序/子序号 全部合规 ✓")
-    if cov_note:
-        rep.append(cov_note)
-    return rep, fail
+        rep.append("  ✗ %d 项：" % len(fails))
+        for f in fails[:12]:
+            rep.append("   - " + f)
+        if len(fails) > 12:
+            rep.append("   ... 其余 %d 项省略" % (len(fails) - 12))
+    return rep, fails
 
 
 def filename_report(t):
@@ -467,9 +720,11 @@ def main(day_dir):
         if in_n == 0:
             continue
         out_n = sum(len(cell_paras(t.rows[ri].cells[0])) for ri in rows)
-        # v11（2026-10-27）：R9 改「区域行 +(n) 条目」叙述排版后，同一区域多条验收
-        # 合并进 1 段，段数天然 < input 条数（10/27 实证 25 条 → 20 段）。
-        # 判据改为「(n) 条目数 + 材料条目行数」，与原段数取大。
+        # 【2026-10-27 修复 · 复盘 #53② + V1 对齐】R9 改「区域行 +(n) 条目」叙述排版后，
+        # 同一区域多条验收合并进 1 段，**段数天然 < input 条数**（10/27 实证 25 条 → 20 段），
+        # 原判据 `out_n >= in_n` 会**恒报 ✗** —— 与复盘 #53②「该 ✗ 不阻断，以覆盖率
+        # 复核为准」冲突，且文档说不阻断、脚本却 exit 1（文档与脚本打架）。
+        # → 判据改为「(n) 条目数 + 材料条目行数」，与原段数取大（V1 同口径）。
         if sec == "监理工作情况":
             r9txt = "".join(t.rows[ri].cells[0].text for ri in rows)
             n_paren = len(re.findall(r"[（(]\d+[)）]", r9txt))
@@ -543,9 +798,16 @@ def main(day_dir):
     r1 = t.rows[1]
     rep.append(f"【表头】日期[{r1.cells[3].text.strip()}] 星期[{r1.cells[6].text.strip()}]")
 
-    # 5.5 黄金基底格式比对（v2 新增：格式漂移拦截）
+    # 5.5 黄金基底格式比对（v2 新增：格式漂移拦截；v2.0 起走 v3 签名）
     gold_ok = True
-    if os.path.exists(GOLD_SIG):
+    sig_path = _sig_path()
+    sig_ver = None
+    if os.path.exists(sig_path):
+        try:
+            with open(sig_path, "r", encoding="utf-8") as _f:
+                sig_ver = int(json.load(_f).get("version", 2))
+        except Exception:
+            sig_ver = None
         g_issues = verify_gold(doc)
         if g_issues:
             gold_ok = False
@@ -554,9 +816,11 @@ def main(day_dir):
                 rep.append("   - " + gi)
             rep.append("   处置：用 init_day.py 从黄金基底重建当日基底后重跑渲染")
         else:
-            rep.append("【黄金版比对】行列/合并/标签行/字体/页面设置 与黄金版一致 ✓")
+            rep.append(f"【黄金版比对】签名 v{sig_ver}：行列/合并/标签行/字体/页面设置"
+                       + ("/列宽/表格属性/表外段落" if sig_ver and sig_ver >= 3 else "")
+                       + " 与黄金版一致 ✓")
     else:
-        rep.append("【黄金版比对】跳过（未找到 format_signature.json）")
+        rep.append("【黄金版比对】跳过（未找到签名文件）")
 
     # 6 加粗规则：子标题加粗、正文不加粗
     rep.append("【加粗】")
@@ -623,14 +887,14 @@ def main(day_dir):
     rep.extend(num_rep)
     num_fail = [x for x in num_rep if "✗" in x]
 
-    # 7.1 R9 区域聚合体例（SKILL.md 规则 #7.1，2026-10-27 固化）
-    region_rep, region_fail = region_report(t, sec_counts.get("现场巡视与验收", 0))
-    rep.extend(region_rep)
-
     # 8 文件名引用（对外不暴露内部名）
     fn_rep = filename_report(t)
     rep.extend(fn_rep)
     fn_fail = [x for x in fn_rep if "✗" in x]
+
+    # 11 R9 区域聚合体例（2026-10-27 新增 · 规则 #7.1）
+    rg_rep, rg_fail = region_group_report(t, day_dir)
+    rep.extend(rg_rep)
 
     # 10 质量问题闭环延续检查（软检查：启发式，不阻断——昨日问题今日无进展属正常）
     rep.extend(quality_carryover_report(t, day_dir))
@@ -650,9 +914,9 @@ def main(day_dir):
     if bold_fail: hard.append(f"加粗违规({len(bold_fail)}处)")
     if st: hard.append(f"风格不符({len(st)}项)")
     if num_fail: hard.append(f"编号异常({len(num_fail)}处)")
-    if region_fail: hard.append(f"区域聚合违规({len(region_fail)}处)")
     if fn_fail: hard.append(f"文件名引用异常({len(fn_fail)}处)")
     if fm_fail: hard.append(f"填入模式违规({len(fm_fail)}处)")
+    if rg_fail: hard.append(f"区域聚合体例不符({len(rg_fail)}处)")
     rep.append("=" * 46)
     rep.append(f"【结论】{'全部通过，可交付' if not hard else '✗ 硬性项未过：' + '、'.join(hard)}")
     rep.append("=" * 46)
