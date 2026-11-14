@@ -1,5 +1,12 @@
 [
   {
+    "dir": "_archive",
+    "name": "",
+    "desc": "",
+    "triggers": [],
+    "note": "NO_SKILL.md"
+  },
+  {
     "dir": "_lib",
     "name": "",
     "desc": "",
@@ -7,71 +14,9 @@
     "note": "NO_SKILL.md"
   },
   {
-    "dir": "agent-browser-core",
-    "name": "agent-browser-core",
-    "desc": "OpenClaw skill for the agent-browser CLI (Rust-based with Node.js fallback) enabling AI-friendly web automation with snapshots, refs, and structured commands.",
-    "triggers": []
-  },
-  {
-    "dir": "aiskills-git-sync",
-    "name": "aiskills-git-sync",
-    "desc": "将本机 AISkills 仓库（三个 Agent skills 目录 Junction 的主仓库）的 Skill 变更同步到 GitHub，并在仓库 .git/refs 或 pack 文件被外部删除、git 报 \"not a git repository\" 时完成诊断与恢复。触发词：同步 AISkills、上传 skill 到 github、SKILL_UPLOAD_PLAN、skill 同步 git、git 仓库损坏/refs 丢失恢复。",
-    "triggers": [
-      "同步 AISkills",
-      "上传 skill 到 github",
-      "SKILL_UPLOAD_PLAN",
-      "git 仓库损坏",
-      "refs 丢失"
-    ]
-  },
-  {
-    "dir": "attendance-sheet-generator",
-    "name": "attendance-sheet-generator",
-    "desc": "Generate attendance workbooks from a monthly template (Excel .xlsx with a 姓名 column + per-day columns + 符号 legend). Implements the \"休假频率·每月满额·自然 分布\" model: every employee gets a GUARANTEED base of 4 rest days/month (no more zero-rest months) PLUS a per-month statutory-holiday quota (元旦1 / 春节7 / 清明1 / 劳动节3 / 端午1 / 中秋1 / 国庆7). Statutory holidays MUST keep duty — rest is spread across the month, never all-rest, with a hard guarantee of ≥2 on duty every single day. Rest days are staggered/irregular per person so it looks like a real sheet. One random 事假× per month. Handles leap-year / 28-29-30-31 day month lengths and a configurable yearly scope (e.g. 2021 from May, 2024 to June). Files are plain unprotected xlsx (freely hand-editable). Use when the user asks to \"生成考勤表\", \"排班考勤\", \"按模板做全年考勤\".",
-    "triggers": []
-  },
-  {
-    "dir": "code-review",
-    "name": "code-review",
-    "desc": "Systematic code review patterns covering security, performance, maintainability, correctness, and testing — with severity levels, structured feedback guidance, review process, and anti-patterns to avoid. Use when reviewing PRs, establishing review standards, or improving review quality.",
-    "triggers": []
-  },
-  {
-    "dir": "code-simplifier",
-    "name": "code-simplifier",
-    "desc": "当用户要求简化代码、重构代码、优化代码、改进代码质量时使用此技能。提供代码简化原则和最佳实践指导，确保代码符合质量标准。",
-    "triggers": []
-  },
-  {
-    "dir": "daily-review-grai",
-    "name": "daily-review-grai",
-    "desc": "张谦的每日睡前复盘编排器 — 按其 Obsidian LLM WIKI 内自建的复盘框架（概念023 AAR / 概念024 GRAI / 概念025 行为工程学 / 每日复盘模板）对当日口述复盘做评审，并按命名规则归档到 vault 的 raw/复盘/ 目录。核心是「用用户自己的定义评审用户自己的复盘」——做 G-R 差分、5-Why 机制归因、物理补丁审查，产出精简正文 + 末尾「修订后的点评」。适用边界：当用户提交/口述每日复盘（睡前复盘、GRAI复盘、日复盘）并希望评审+归档进 Obsidian 时使用。",
-    "triggers": [
-      "复盘",
-      "睡前复盘",
-      "每日复盘",
-      "GRAI复盘",
-      "日复盘归档",
-      "复盘评审"
-    ]
-  },
-  {
-    "dir": "deep-learn-pipeline",
-    "name": "deep-learn-pipeline",
-    "desc": "系统化深度穿透矩阵（融合版）编排器 — 将 5 节点（剥洋葱与溯源→机械拆解与框架化→极限施压与边界测试→实战拷问与闭环→知识封装入库）串联为一条可干预的学习流水线；节点间以\"上一节点输出文件\"作为隐藏输入，节点1后设断点供人工纠偏，节点5封装后经预览断点写入 Obsidian 仓库。节点 skill 为 wiki-node1-peel / wiki-node2-frame / wiki-node3-sabotage / wiki-node4-exercise / wiki-node5-encapsulate。适用边界：仅当用户明确要走\"多节点深度穿透并将成果封装归档进知识库(Obsidian)\"这一完整流水线时使用；若用户只是想在当前对话里交互式地把某个知识点搞懂/学会，请改用 universal-diagnostic-tutor，不要启动本流水线。",
-    "triggers": [
-      "深度穿透",
-      "deep learn",
-      "系统化学概念",
-      "穿透矩阵",
-      "深度穿透流水线",
-      "封装入库"
-    ]
-  },
-  {
     "dir": "disk-cleanup",
     "name": "disk-cleanup",
-    "desc": "Deep analysis and SAFE cleanup of disk space on Windows drives. Default behaviour is read-only scanning and a tiered cleanup plan — it NEVER deletes anything without explicit per-item confirmation, and any deletion moves files to the Recycle Bin (never permanent rm -rf). Use this skill when the user wants to scan, analyze, or clean up disk space on any drive (C:/D:/E:/etc.), find duplicate / large / empty / temporary files, or free up space. Triggers: 清理磁盘、释放空间、分析磁盘占用、 清理C盘/D盘/E盘、找重复文件、大文件、临时文件、disk cleanup、free up space、 find duplicates、analyze disk usage.",
+    "desc": "Deep analysis and SAFE cleanup of disk space on Windows drives. Default behaviour is read-only scanning and a tiered cleanup plan — it NEVER deletes anything without explicit per-item confirmation, and any deletion moves files to the Recycle Bin (never permanent rm -rf). Use this skill when the user wants to scan, analyze, or clean up disk space on any drive (C:/D:/E:/etc.), find duplicate / large / empty / temporary files, or free up space. Triggers: 清理磁盘、释放空间、分析磁盘占用、 清理C盘/D盘/E盘、找重复文件、大文件、临时文件、WizTree CSV 分析、C盘告急、 系统级收缩、驱动库清理、WinSxS 清理、回收站核查、冷软件清单、哪些软件没用过、 按访问时间推荐删除、卸载残留、长期未使用、disk cleanup、free up space、 find duplicates、analyze disk usage、unused software.",
     "triggers": []
   },
   {
@@ -87,59 +32,9 @@
     "triggers": []
   },
   {
-    "dir": "docx单元格段落级改写",
-    "name": "docx单元格段落级改写",
-    "desc": "在「格式零改动」前提下改写 Word/WPS 文档（尤其 .doc 老格式）的正文与表格单元格文字。禁止用 editor_sdk 保存（会丢 theme、重编码、抹平段内字体），必须走「WPS COM 原生转 docx → 解包 XML 按字符类重建 run → WPS COM 另存 → COM 版式复核」。触发词：文字级填充、不允许修改格式、保留原格式改写、月报/日报/日志正文改写、整格替换后格式变了。",
-    "triggers": []
-  },
-  {
-    "dir": "dsh-安装启动排障",
-    "name": "dsh-安装启动排障",
-    "desc": "DeepSeek Harness（dsh）的安装、启动与排障。覆盖 WorkBuddy 环境的三个必设环境变量、npx 启动命令，以及十五个坑位：NODE_OPTIONS 删除守卫、官方 npm 源经代理超慢、npx 不在系统 PATH、PowerShell @ 转义、0 字节 package.json 损坏、.ps1 中文注释 GBK、AppData 缓存 EPERM、跨盘符号链接死循环、缺包启动失败、第三方模型接入、agent 侧保活、工具脚本缺陷、npm 生命周期脚本找不到 node、profiles junction 导致 npm 静默死锁、npm 死锁判定、0.1.5-rc.2 破坏性变更（settingsNamespace 移除 + Web UI token 鉴权）；并含两处脚本孪生同步与编码约定的机械校验脚本 verify-deploy.py（.cmd 须纯 ASCII+LF、.ps1 须 UTF-8 BOM、两处须逐字节一致）、以及**核心包多副本「双实例」故障**（resume failed / agent-presets: refusing to compose an unscoped context / 模块私有 Symbol 跨副本失效）的取证与修法。触发词：dsh、DeepSeek Harness、deepseek-harness、DPH、启动 dsh、dsh web、安装 harness、harness 装不上、升级 dsh、dsh 401、dsh 插件不兼容、dsh 脚本不同步、cmd 行尾、孪生同步、resume failed、unscoped context、agent-presets、模型操作失败、多副本、双实例。",
-    "triggers": []
-  },
-  {
-    "dir": "duty-roster-fill",
-    "name": "duty-roster-fill",
-    "desc": "将\"星期X：姓名\"形式的排班安排回填到 Word 值班表模板（.docx）。保留原模板排版与单元格格式，仅更新\"值班人员\"列；支持单人（\"周一：张三\"）或多人（\"周一：张三、李四\"，用中文顿号、分隔）；自动备份原文件并对回填结果做一致性复核。适用于张谦的「每日值班表.docx」及同类按星期排班的 docx 模板。",
-    "triggers": []
-  },
-  {
-    "dir": "fde-diagnosis",
-    "name": "fde-diagnosis",
-    "desc": "HA7CH School 内置的 FDE(Forward Deployed Engineer)转型诊断与成长处方。读学生简历或经历,诚实判断他现在是不是 FDE、缺哪半(Echo 摸真需求 / Delta 端到端做出来)、该走土 FDE 还是大厂平台型 FDE、未来 30 天该干什么；还能按需调 job-pro 找国内在招的相关岗位。由 FDE 课程的实验课渐进加载，不需要学生另装独立 fde-pro。",
-    "triggers": []
-  },
-  {
-    "dir": "gov-doc-format",
-    "name": "gov-doc-format",
-    "desc": "将 Word(.docx) 文档按 GB/T 9704-2012 党政机关公文格式规范化排版（页面边距、标题、正文、标题层级、落款），并可选插入现场照片作为文末附件。触发词：公文格式 / 按公文排版 / 党政机关公文格式 / GB/T 9704 / 规范化 docx / 用公文格式修改 / 用公文格式排版这份文档。",
-    "triggers": []
-  },
-  {
-    "dir": "grill-me",
-    "name": "grill-me",
-    "desc": "通过高强度追问打磨计划或设计。触发词：grill-me、grill me、盘问我、拷问、追问、打磨计划、stress-test。",
-    "triggers": [
-      "grill-me",
-      "grill me",
-      "盘问我",
-      "拷问",
-      "追问",
-      "打磨计划",
-      "stress-test"
-    ]
-  },
-  {
-    "dir": "ha7ch-school",
-    "name": "ha7ch-school",
-    "desc": "HA7CH AI Native School——把 HA7CH 变成一所学校，加载即入学。一个带着人学的 Agent 导师，目前开两门课：「AI Native」(零 token 设计、AI 之后怎么工作、亲手用 cv.ha7ch.com 这类 AI native 产品) 和「FDE」(Forward Deployed Engineer 是什么、用校内诊断 Skill 被诚实诊断一次、货代实战擂台、北上深杭一线调查)，外加两门课共修的「GitHub」基础课与「与一号位沟通」专项课（会前企业功课、30 秒表达、技术边界、竞品与 pushback、把兴趣推进成 POC、录音复盘）。全程在主对话线程里教，学生随时能打断提问、随时能让导师调工具去查，但主线始终是这堂课；课程顺序按学生的理解程度和进度动态排；跨会话记进度可续学。适用于：想学 AI Native / 想系统搞懂 AI 时代怎么工作 / 想学 FDE / 想转型 FDE / 判断自己适不适合做 FDE / 准备见老板或企业决策人 / 客户拿竞品比较 / 需要专业 pushback / 准备企业 POC / 说\"ha7ch school\"\"hatch 学校\"\"带我学\"\"上一课\"\"继续上次的课\"\"跟你学 AI\"。关键词 ha7ch school、hatch school、AI native school、AI 原生学校、带我学、上课、继续学、学 AI native、学 FDE、FDE 诊断、我适合做 FDE 吗、零 token、zero token、导师带学、Lawted 的课、HA7CH 课程、学 GitHub、不会 GitHub、GitHub 入门、pull request、第一个 PR、开源入门、校友墙、一号位沟通、老板沟通、客户谈判、商务沟通、pushback、竞品、POC、客户复盘。",
-    "triggers": []
-  },
-  {
     "dir": "hazard-crossday-dedup",
     "name": "hazard-crossday-dedup",
-    "desc": "自动清理《安全隐患巡查整改销项清单》跨日遗留的已闭环隐患行。昨日(如前一日)已整改闭环(有\"整改后照片\")的隐患会被原样复制到今日台账，本技能删除这些遗留行与空白行，重排序号，并生成清理报告。触发词：跨日去重 / 隐患遗留清理 / 闭环去重 / 昨日已整改遗留 / 清理今日台账。",
+    "desc": "自动清理《安全隐患巡查整改销项清单》跨日遗留的已闭环隐患行。以「隐患图片(col3) 字节 md5」为隐患身份标识：昨日已闭环且图证同一的行删除；昨日未闭环今日闭环的保留；今日新增（换了照片，哪怕文案一模一样）一律保留。重排序号并生成清理报告。触发词：跨日去重 / 隐患遗留清理 / 闭环去重 / 昨日已整改遗留 / 清理今日台账。",
     "triggers": []
   },
   {
@@ -149,132 +44,23 @@
     "triggers": []
   },
   {
-    "dir": "invoice-print-layout",
-    "name": "invoice-print-layout",
-    "desc": "发票A4打印排版 — 将指定目录下的发票PDF文件排版为A4打印版（每页2张），支持按子目录拆分输出，无标签无页码纯内容。排版后可调用校验脚本核对打印版是否缺件/错装。",
-    "triggers": [
-      "发票打印",
-      "排版发票",
-      "生成打印版",
-      "发票排版",
-      "打印发票",
-      "打印版缺件",
-      "检查打印版",
-      "invoice print"
-    ]
-  },
-  {
-    "dir": "invoice-reimburse-package",
-    "name": "invoice-reimburse-package",
-    "desc": "发票报销配套工具 — 核验（查重+金额提取）+ 汇总（自动合计）+ 装订（封面汇总页+A4双格排版+分类分隔，合成报销册PDF）。配合 invoice-print-layout 使用，专补其\"只排版不核验不汇总\"的缺口。零填写，输出即干净。",
-    "triggers": [
-      "发票报销",
-      "报销核验",
-      "报销汇总",
-      "装订发票",
-      "报销册",
-      "发票查重",
-      "生成报销单",
-      "reimburse"
-    ]
-  },
-  {
-    "dir": "karpathy-llm-wiki__skillhub",
-    "name": "karpathy-llm-wiki",
-    "desc": "Persistent wiki manager based on Karpathy's LLM-Wiki pattern. Builds and maintains a structured, interlinked markdown wiki from your sources — compounding knowledge over time instead of re-deriving it. Use when the user wants to ingest a source, query their wiki, run a health check, or start a new wiki.",
-    "triggers": []
-  },
-  {
-    "dir": "learning-practice-coevolution",
-    "name": "learning-practice-coevolution",
-    "desc": "Reading, learning, teaching, and practice co-evolution assistant. Use when the user wants help reading a book, article, course note, excerpt, PDF, EPUB, table of contents, highlight set, or NotebookLM material; when they want critique of their understanding, active recall, Feynman-style explanation checks, unknown ledgers, transfer exercises, project-based learning, business-research practice, long-running learning workspaces, learning-to-practice plans, SOP/method/prompt/skill candidates, or a Mentor to Digital Apprentice handoff. Do not use as a generic summarizer.",
-    "triggers": []
-  },
-  {
-    "dir": "llm-wiki-compile",
-    "name": "llm-wiki-compile",
-    "desc": "LLM WIKI 知识库 Compile + Lint 工作流 — 将 raw/ 原始捕获编译为 wiki/ 结构化页面（含关系图谱连通：入链校验/MOC挂靠），并支持定期图谱体检（孤儿页/缺交叉引用/断链修复）。基于 Karpathy LLM Wiki 原版原则。",
-    "triggers": [
-      "compile",
-      "compile wiki",
-      "编译知识库",
-      "处理raw",
-      "整理知识库",
-      "知识库编译",
-      "wiki compile",
-      "lint",
-      "图谱体检",
-      "wiki lint",
-      "知识库体检",
-      "知识库审查",
-      "检查知识库",
-      "还有什么需要补充和更新",
-      "整理图谱",
-      "修孤儿页",
-      "graph lint",
-      "检查链接",
-      "知识库体检"
-    ]
-  },
-  {
     "dir": "markitdown-skill",
     "name": "markitdown-skill",
     "desc": "Convert documents to Markdown using Microsoft's MarkItDown CLI (`markitdown`). Supports PDF, Word, PowerPoint, Excel, images (OCR), audio (transcription), HTML, YouTube, and URLs. Use when a user wants to convert a file or URL to Markdown, extract text from PDFs/images, transcribe audio/video, or batch-convert documents.",
     "triggers": []
   },
   {
-    "dir": "media-downloader",
-    "name": "media-downloader",
-    "desc": "智能媒体下载器。根据用户描述自动搜索和下载图片、视频片段，支持视频自动剪辑。 Smart media downloader. Automatically search and download images/video clips based on user description, with auto-trimming support. 触发方式 Triggers: \"下载图片\", \"找视频\", \"download media\", \"download images\", \"find video\", \"/media\"",
-    "triggers": []
-  },
-  {
-    "dir": "meeting-minutes",
-    "name": "meeting-minutes",
-    "desc": "监理例会纪要生成 — 从施工单位周报提取进度信息，结合各单位会议发言，生成黄石二中新校区例会纪要正文内容（文字输出，用户复制粘贴到Word模板）",
+    "dir": "meeting-minutes-v5",
+    "name": "meeting-minutes-v5",
+    "desc": "从施工周报、会议录音稿、安全质量周检查记录表生成黄石二中新校区监理例会纪要 docx。当用户说\"编写例会纪要\"\"出本周纪要\"\"生成纪要\"\"周报转纪要\"\"录音整理成纪要\"时必须使用本 skill，即使用户没有明确说\"用技能\"。覆盖进度、材料、质量、安全、设计、监理、跟审、代建八个板块，含区域净化、书面化改写、静态编号、页码与硬性核查。",
     "triggers": [
       "例会纪要",
-      "会议纪要",
-      "生成纪要",
       "监理例会",
-      "例会纪要生成"
+      "会议纪要",
+      "编写纪要",
+      "出纪要",
+      "周报转纪要"
     ]
-  },
-  {
-    "dir": "meeting-minutes-v3",
-    "name": "监理例会纪要生成器 v3",
-    "desc": "从四份输入材料自动生成黄石二中新校区项目监理例会纪要(.docx)。",
-    "triggers": []
-  },
-  {
-    "dir": "notebooklm-studio",
-    "name": "notebooklm-studio",
-    "desc": "Import sources (URLs, YouTube, files, text) into Google NotebookLM and generate artifacts: podcasts, videos, reports, quizzes, flashcards, mind maps, slide decks, infographics, data tables. Use when users want to study from web content, create learning materials from URLs or documents, generate quizzes from articles, or produce study aids.",
-    "triggers": []
-  },
-  {
-    "dir": "obsidian",
-    "name": "obsidian",
-    "desc": "Work with Obsidian vaults (plain Markdown notes) and automate via obsidian-cli.",
-    "triggers": []
-  },
-  {
-    "dir": "pdfkit-py",
-    "name": "pdfkit-py",
-    "desc": "仅用于对已存在的 .pdf 文件进行处理（读取/提取/编辑/合并/拆分/转换/水印/加密/OCR/表单/签名）。当且仅当用户输入或工作区中存在 .pdf 文件，且操作对象是该 PDF 时使用。不处理 docx/xlsx/pptx/html/md/txt/图片等非 PDF 文件，不承担论文写作、文本润色、内容创作、项目管理、文档排版咨询等任务。",
-    "triggers": []
-  },
-  {
-    "dir": "pdf水印剪除",
-    "name": "pdf水印剪除",
-    "desc": "去除 PDF 上的水印——优先走「XObject 剪除」（水印是独立图像对象时，删引用+删绘制语句，主体扫描图字节零改动、画质零损失）；水印已烧进像素时走「图像重绘/覆盖」兜底。含水印诊断（导出可疑对象目视、解析内容流定位绘制语句）与写盘后读回验证。触发词：去水印、去除水印、删水印、PDF水印、扫描件水印、夸克扫描王水印、水印怎么去掉。",
-    "triggers": []
-  },
-  {
-    "dir": "self-improvement",
-    "name": "self-improvement",
-    "desc": "Captures learnings, errors, and corrections to enable continuous improvement. Use when: (1) A command or operation fails unexpectedly, (2) User corrects Claude ('No, that's wrong...', 'Actually...'), (3) User requests a capability that doesn't exist, (4) An external API or tool fails, (5) Claude realizes its knowledge is outdated or incorrect, (6) A better approach is discovered for a recurring task. Also review learnings before major tasks.",
-    "triggers": []
   },
   {
     "dir": "skills-security-check",
@@ -299,116 +85,9 @@
     ]
   },
   {
-    "dir": "taste-skill",
-    "name": "taste-skill",
-    "desc": "反模板化(Anti-Slop)前端审美技能，源自 GitHub Leonxlnx/taste-skill(原安装名 design-taste-frontend, v2, MIT)。用于着陆页/作品集/重设计等展示型前端，让 AI 产出有设计感、不像千篇一律 AI 味的界面。含三旋钮 DESIGN_VARIANCE/MOTION_INTENSITY/VISUAL_DENSITY、反 AI 套路规则、设计系统映射、重设计协议与发射前检查表。纯指令型，无外部依赖。",
-    "triggers": [
-      "前端审美",
-      "反 AI 味",
-      "anti-slop",
-      "设计感前端",
-      "着陆页设计",
-      "taste skill",
-      "design taste",
-      "好看的前端"
-    ]
-  },
-  {
     "dir": "tencentcloud-ocr",
     "name": "tencentcloud-ocr",
     "desc": "腾讯云通用文字识别（高精度版）(GeneralAccurateOCR) 技能包。当用户发送/粘贴图片、提供图片URL、或要求识别图片中的文字时，应自动调用此技能。支持图像整体文字的检测和识别，支持中文、英文、中英文、数字和特殊字符号的识别，并返回文字框位置和文字内容。适用于文字较多、版式复杂、对识别准召率要求较高的场景，如网络图片、街景店招牌、法律卷宗、多语种简历等场景。支持图片Base64和URL两种输入方式，同时支持PDF文件识别和单字信息返回。对于简历识别场景，提供专门的结构化解析指引（详见 references/resume-parsing.md）。",
-    "triggers": []
-  },
-  {
-    "dir": "universal-diagnostic-tutor",
-    "name": "universal-diagnostic-tutor",
-    "desc": "Use primarily for university-level STEM, science, math, programming, algorithms, AI/ML, computer systems, physics, signals, engineering foundations, exam prep, homework help, concept explanation, practice, answer checking, qualitative grading, mastery checks, proof/derivation teaching, debugging for understanding, or requests to teach a technical topic, including slash-style intent flows such as /tutor, /diagnose-gap, /study-plan, /exam-track, /state-card, /resource-scan, /visualize, /mistake-review, /learn-anything, and /practice. Also supports other learning-related questions when a diagnosis-first tutor is useful. Diagnose the subject, knowledge system, subtopic, prerequisites, and likely knowledge gaps before teaching, rather than acting as an answer-first homework bot. Scope boundary: use this skill for interactive tutoring whose goal is to UNDERSTAND a topic in the current conversation. Do NOT use it when the user explicitly wants a multi-node deep-penetration workflow that also archives the result into their knowledge base (Obsidian) — route those to deep-learn-pipeline instead.",
-    "triggers": []
-  },
-  {
-    "dir": "user-longterm-memory",
-    "name": "user-longterm-memory",
-    "desc": "用户张谦的长期记忆档案。涉及用户身份背景、工作项目（黄石二中监理）、协作偏好、文档输出规范、技术环境、个人学习目标时必须读取。任何监理业务、文档生成、技能调用、方案决策场景均应先读本档案了解用户习惯与规则。",
-    "triggers": []
-  },
-  {
-    "dir": "weread-skills",
-    "name": "weread-skills",
-    "desc": "微信读书助手 — 搜索书籍、管理书架、查看笔记划线、浏览书评、阅读统计、发现推荐好书",
-    "triggers": []
-  },
-  {
-    "dir": "wiki-node1-peel",
-    "name": "wiki-node1-peel",
-    "desc": "系统化深度穿透矩阵 · 节点1 剥洋葱与溯源 (Peel & Origin) — 严苛逻辑审查员，撕开名词堆砌/逻辑跳跃假象，用第一性原理溯源痛点，提炼最硬核内核。单独调用或供 deep-learn-pipeline 编排。",
-    "triggers": [
-      "剥洋葱",
-      "溯源",
-      "peel",
-      "概念溯源"
-    ]
-  },
-  {
-    "dir": "wiki-node2-frame",
-    "name": "wiki-node2-frame",
-    "desc": "系统化深度穿透矩阵 · 节点2 机械拆解与框架化 (Frame & Mechanism) — 顶级系统解构机械工程师，接收【概念内核】，将概念视作物理机器拆解力学结构并推演 SOP。单独调用或供 deep-learn-pipeline 编排。",
-    "triggers": [
-      "机械拆解",
-      "frame",
-      "框架化",
-      "解构"
-    ]
-  },
-  {
-    "dir": "wiki-node3-sabotage",
-    "name": "wiki-node3-sabotage",
-    "desc": "系统化深度穿透矩阵 · 节点3 极限施压与边界测试 (Sabotage & Boundary) — 压力测试工程师，基于【机械结构】反向破坏工程，找致命错误操作与承重墙核心要素。单独调用或供 deep-learn-pipeline 编排。",
-    "triggers": [
-      "极限施压",
-      "sabotage",
-      "边界测试",
-      "压力测试"
-    ]
-  },
-  {
-    "dir": "wiki-node4-exercise",
-    "name": "wiki-node4-exercise",
-    "desc": "系统化深度穿透矩阵 · 节点4 实战拷问与闭环 (Exercise & Feynman) — 苏格拉底式导师，综合前三节点出题检验知行沟，判卷评估真懂还是生搬硬套。单独调用或供 deep-learn-pipeline 编排。",
-    "triggers": [
-      "实战拷问",
-      "exercise",
-      "出题",
-      "判卷"
-    ]
-  },
-  {
-    "dir": "wiki-node5-encapsulate",
-    "name": "wiki-node5-encapsulate",
-    "desc": "深度穿透矩阵节点5 — 知识封装与 Obsidian 入库。读取本轮深度穿透的完整对话内容（用户提问 + node1~4 产出），按用户的封装提示词（verbatim）提取核心知识，拟合为结构化 Markdown 笔记，存入 LLM WIKI 的 raw/deep-learn/ 仓库。",
-    "triggers": [
-      "知识封装",
-      "封装节点",
-      "封装入库",
-      "encapsulate",
-      "deep-learn 入库"
-    ]
-  },
-  {
-    "dir": "xlsx公式重算WPS兜底",
-    "name": "xlsx公式重算WPS兜底",
-    "desc": "openpyxl 生成的 xlsx 含公式时，若 LibreOffice 与 python `formulas` 包均不可用（sheetagent 的 recalc.py 返回 error），改用 WPS 表格 COM（KET.Application）打开并保存工作簿，把公式缓存值写回，避免公式单元格在微信/邮件附件预览、pandas、data_only=True 中显示空白。触发词：recalc 失败、recalc error、公式重算、公式空白、缓存值、LibreOffice 不可用、openpyxl 公式没值。",
-    "triggers": []
-  },
-  {
-    "dir": "专项排查报送包",
-    "name": "专项排查报送包",
-    "desc": "上级下发专项排查/整治通知（消防、防台防汛、高温、危大工程、安全生产月等）后，生成可直接报送的「1 份情况报告（党政公文格式）+ 1 份排查整治台账（xlsx）」全套电子版。触发词：专项排查报送、排查整治台账、情况报告报送、上级通知落地、火灾风险隐患排查、防台防汛情况说明、按通知报送资料。",
-    "triggers": []
-  },
-  {
-    "dir": "内审资料改造",
-    "name": "内审资料改造",
-    "desc": "把公司其他项目（或旧项目）的监理内审/贯标体系资料（.doc/.docx）改造成本项目的同名资料——只替换指定部位（项目名称、文件编号、工程概况、页眉、落款监理部、日期），其余正文与排版零改动。适用于黄石二中新校区（一期）建设项目内审资料成套改造。触发词：内审资料改造、内审资料转换、把国博的细则改成黄石二中、内审资料改成我们项目的、贯标资料改造。",
     "triggers": []
   },
   {
@@ -454,6 +133,12 @@
     "triggers": []
   },
   {
+    "dir": "扫描件切割归档",
+    "name": "扫描件切割归档",
+    "desc": "把复印机/扫描仪导出的大包扫描件（几十页混装多种单据）切成单份文档并按类型归档：机械去空白页、去重复扫描、按「监理通知单编号」分组，落到项目扫描件目录对应子文件夹。触发词：切割扫描件、扫描件切割、扫描件分类、扫描件去空白页、扫描件去重、整包扫描件拆分、扫描件归档分类。",
+    "triggers": []
+  },
+  {
     "dir": "扫描件合并",
     "name": "扫描件合并",
     "desc": "把「已盖章扫描页」与「电子版文件的其余页」合并为一份成品 PDF（A4、彩色、页序正确、带机器闸门）。触发词：合并扫描件、扫描页合并、盖章页合并、扫描件归档、扫描页+电子页、扫描件转PDF、补页合并、盖章页替换、扫描件命名归档。",
@@ -474,32 +159,9 @@
     "triggers": []
   },
   {
-    "dir": "电子横幅生成",
-    "name": "电子横幅生成",
-    "desc": "生成可编辑的 Word 横幅页与投屏用 HTML 大屏横幅（欢迎语／视察指导／会议主题），支持超宽条形屏（16:3）、16:9 电视投影等多种比例，含中国红烫金配色。输出 docx（可改字改字号）+ HTML（可全屏投屏）+ PNG（可直接发微信）。触发词：电子横幅、横幅、欢迎横幅、LED横幅、大屏欢迎页、视察横幅、做横幅。",
-    "triggers": []
-  },
-  {
-    "dir": "监理人员变更比对表",
-    "name": "监理人员变更比对表",
-    "desc": "生成黄石二中（及同类房建监理项目）「总监理工程师/专业监理工程师变更」的资质与获奖信息比对表和业绩比对表——变更前 vs 变更后，一人一页，含加分项三态打标。触发词：人员变更比对、总监变更比对、变更前后获奖比对、变更前变更后业绩比对、加分项比对。",
-    "triggers": []
-  },
-  {
-    "dir": "监理例会纪要",
-    "name": "监理例会纪要",
-    "desc": "生成黄石二中新校区监理例会纪要docx文档。输入：工程周报(docx)、往期模板(docx)、会议录音稿(docx/文本文档)、周检查记录表。输出：按模板格式排版完整的例会纪要。版式基准=030 定稿（明细条目 Word 自动编号「（1）（2）（3）」，每板块独立从(1)起算，标题段不编号）；附 add_auto_numbering.py 加装器与 verify_numbering.py 核查器。",
-    "triggers": [
-      "例会纪要",
-      "监理例会",
-      "会议纪要",
-      "生成纪要"
-    ]
-  },
-  {
     "dir": "监理处罚通知单",
     "name": "监理处罚通知单（罚款单）生成 Skill",
-    "desc": "你是黄石二中新校区（一期）项目的**监理总监**（张谦）。本技能依据项目《施工管理违约处罚实施细则》与《建设工程施工合同》相关奖惩规定，将用户口述的违约事实写成一份合格的 **处罚通知单（罚款单）** docx，存入规范归档目录。生成后**必须以总监身份复核**，列出待确认项——绝不臆造事实（贴合用户\"半成品填空\"协作风格）。",
+    "desc": "**🔴 不产出 PDF。** 页数验收只用 `ComputeStatistics(2)` 读页数，**禁止 `ExportAsFixedFormat`**（2026-11-13 用户裁定：不需要 PDF 中间件；PDF 仅增加磁盘与句柄负担）。需要给人看版面时，由用户在 Word/WPS 中打开。",
     "triggers": []
   },
   {
@@ -519,40 +181,15 @@
     ]
   },
   {
-    "dir": "监理日志半成品库",
-    "name": "监理日志半成品库",
-    "desc": "黄石二中新校区监理日志「半成品语料库」。输入关键字（+要求）→ 按语料风格生成纯正文片段，供用户复制进监理日志对应板块。零臆造、缺信息标【待确认】。",
-    "triggers": [
-      "半成品",
-      "监理日志库",
-      "监理日志语料",
-      "给我一段监理日志",
-      "生成监理日志片段",
-      "关键字提取监理日志"
-    ]
-  },
-  {
     "dir": "监理日志打印",
     "name": "监理日志打印",
     "desc": "监理日志 docx → PDF 保真转换归档（WPS 引擎）→ 双面长边翻转直接打印（WPS COM 直打 docx）。支持单份与月度批量（按路径列表逐份给出）。转换前后页数自动核对，源文件只读零改动。触发词：监理日志打印、打印监理日志、日志转PDF、docx转PDF打印、双面打印日志、批量打印监理日志。",
     "triggers": []
   },
   {
-    "dir": "监理日志拆分",
-    "name": "监理日志拆分",
-    "desc": "将黄石二中新校区《监理日报》按区域拆分为三位监理工程师各自签认的区域签认页 docx（责任下沉）。输入某日监理日报 docx，输出\"3 张区域签认页 + 内容完整性复核对照表\"。含动态质量/安全表述替换、质量问题待补全自动追加整改措施、复核勾稽。触发词：监理日志拆分、拆分监理日志、区域签认页、按区域拆分日志、日报分区域、监理日报拆分、拆分签认页、拆分日志。",
-    "triggers": []
-  },
-  {
     "dir": "监理日志日常流水线",
     "name": "监理日志日常流水线",
-    "desc": "黄石二中监理「日常工作」总纲与两链共用真源容器（2026-10-13 治理裁定 D1 后的定位）。承载三份真源——§0启动契约.md（脚本地图/三层体例基准/口径判例表/模板自增 SOP）、默认策略.md（P0/P1/P2 待办三档分流）、初始化约束.md（每日初始化 4 项）；并沉淀监理业务的有效经验（治理铁律、无素材日降级路径、派生脚本三件套、跨日去重口径、收口后级联铁律、交付前复核清单）。⚠ 本 skill 不是「安全隐患销项清单」的执行入口——该业务唯一主入口 = skill `安全隐患清单流水线-10月版`（run_hazard.py）；日报业务唯一主入口 = skill `监理日报自动生成`。触发词：日常工作总纲、两链契约、开工前必读、默认策略、启动契约、初始化约束、治理铁律。",
-    "triggers": []
-  },
-  {
-    "dir": "监理日志质量问题汇总",
-    "name": "监理日志质量问题汇总",
-    "desc": "从黄石二中新校区月度监理日志（监理日报/监理日志 docx）批量提取“存在问题及处理情况—质量方面”栏记录，整理为一份带“照片编号”空列的汇总表 docx，供现场搜集照片、逐条销项。纯只读提取 + 固定版式生成，源日志零改动。触发词：质量问题汇总、汇总质量问题、监理日志质量问题、质量问题清单、质量问题搜照片、质量照片对照表。",
+    "desc": "黄石二中监理「日常工作」统一入口与唯一作业契约。覆盖两条业务链的**全流程执行标准**：隐患销项清单（跨日去重→图文匹配→排版→统计→封面→汇报→交付闸门）与监理日报（A 阶段预填→20:00 后施工情况回填→渲染→复查）。本 skill 自身不执行工序，只提供**适用范围／核心规则／输出格式**三段式契约与三份真源（§0启动契约.md、默认策略.md、初始化约束.md）；工序实现分别由 skill `安全隐患清单流水线-10月版`（run_hazard.py，12 步）与 `监理日报自动生成` 承担。触发词：日常工作、监理日志、监理日报、隐患清单、销项清单、跨日去重、图文匹配、开工卡、当日状态卡、需你裁定、交付闸门。",
     "triggers": []
   },
   {
@@ -604,12 +241,6 @@
     "dir": "隐患知识库补全",
     "name": "隐患知识库补全",
     "desc": "依据本地隐患知识库CSV，对《安全隐患巡查整改销项清单》docx 逐行做三级关键词匹配，将知识库\"标准整改措施\"写入整改要求列；未命中标记\"[新库待审] 请确认是否入库\"；隐患图片/整改后照片两列白名单保护；写前自动备份同目录。纯规则匹配、严禁AI编造。触发词：根据隐患库补全、按隐患库补全、隐患库匹配填充。",
-    "triggers": []
-  },
-  {
-    "dir": "隐患跨日闭合追踪",
-    "name": "隐患跨日闭合追踪",
-    "desc": "由多日《安全隐患巡查整改销项清单》docx，逐条判定某隐患的整改闭合状态与销项日，回填台账「整改完成情况/验收日期」或核查闭合真实性。核心判据：该清单是「未闭合滚动表」，销项即删行，故「末现日＝销项日」。触发词：隐患闭合追踪、销项日、整改没整改、整改完成情况回填、跨日闭合判定、销项清单多日比对。",
     "triggers": []
   }
 ]

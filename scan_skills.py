@@ -2,7 +2,7 @@
 import os, re, json
 
 ROOT = r"C:\Users\张谦\AISkills"
-skip_dirs = {".git", ".system", "_pipeline", "模板库", ".workbuddy-ai"}
+skip_dirs = {".git", ".system", "_pipeline", "模板库", ".workbuddy-ai", "_backup", "_trash_20261114"}
 
 def strip_bom(t):
     return t.lstrip("\ufeff")
